@@ -46,6 +46,8 @@ class BlurCheckRunner(
     @Volatile var lastConfidence: Float = 0f
         private set
 
+    private var lastFailSaveMs = 0L
+
     fun currentThreshold(): Float = laplacianGate.currentThreshold()
     fun isConfident(): Boolean = confidence.isConfident()
 
@@ -99,10 +101,17 @@ class BlurCheckRunner(
                     first
                 } else {
                     val second = if (lapDeferred.isCompleted) dnDeferred.await() else lapDeferred.await()
-                    when {
-                        second?.passed == true -> second
-                        first != null -> first
-                        else -> second
+//                    when {
+//                        second?.passed == true -> second
+//                        first != null -> first
+//                        else -> second
+//                    }
+
+                    if (second?.passed == true) {
+                        second
+                    } else {
+                        saveStage1BlurFail(imageDataProvider, first, second)
+                        first ?: second
                     }
                 }
             }
@@ -138,6 +147,18 @@ class BlurCheckRunner(
             Log.e(TAG, "Error in Blur processing", e)
         }
     }
+
+    @SuppressLint("DefaultLocale")
+    private suspend fun saveStage1BlurFail(input: ImageDataProvider, a: NamedResult?, b: NamedResult?) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastFailSaveMs < 1_000L) return
+        lastFailSaveMs = now
+        val scores = listOfNotNull(a, b).joinToString("_") {
+            "${it.methodName}${String.format("%.2f", it.result.confidence)}"
+        }
+        controller.saveBitmap(input.getAsUprightBitmap(), "S1_FAIL_$scores")
+    }
+
     fun reset() {
         isPassed = false
         lastConfidence = 0f

@@ -94,7 +94,7 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
         blurCheckFactory.createWithDebugCallback { bitmap, callId, label ->
             coroutineScope.launch {
                 try {
-                    val uri = controller.saveBitmap(bitmap, "S2_DN_Call${callId}_$label")
+                    val uri = saveBitmap(bitmap, "S2_DN_Call${callId}_$label")
                     Log.i(TAG, "STAGE2_DEBUG [DenseNet call=$callId] INTERNAL_CROP $label saved=$uri")
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to save Stage2 debug crop", e)
@@ -140,6 +140,7 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
         get() = isStage1Passed.get() && provider.isFocusLockedForCapture
 
     private val isSegmentationEnabled = false
+    private val flagSaveBitmap = true
 
     @SuppressLint("DefaultLocale")
     override suspend fun processStage2(candidateBatch: List<CameraFrame>) {
@@ -183,7 +184,7 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
             imageDataProviders.forEachIndexed { i, dataProvider ->
                 val conf = blurResults[i].primaryConfidence
                 Log.i(TAG, "STAGE2_DEBUG [$i] RANK_INPUT confidence=$conf passed=${blurResults[i].allPassed}")
-                controller.saveBitmap(dataProvider.getAsUprightBitmap(), "S2_${i}_1_RankInput_conf${conf}")
+                saveBitmap(dataProvider.getAsUprightBitmap(), "S2_${i}_1_RankInput_conf${conf}")
             }
 
             val isBlurPassed = blurResults.any { it.allPassed }
@@ -194,7 +195,7 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
                     val confFormatted =
                         String.format("%.2f", conf).removePrefix("0")
 
-                    controller.saveBitmap(
+                    saveBitmap(
                         dataProvider.getAsUprightBitmap(),
                         "BlurInput($confFormatted)"
                     )
@@ -275,12 +276,12 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
                 )
 
                 Log.i(TAG, "STAGE2_DEBUG [$winnerIndex] SEG_INPUT")
-                controller.saveBitmap(segmentationProvider.getAsUprightBitmap(), "S2_${winnerIndex}_2_SegInput")
+                saveBitmap(segmentationProvider.getAsUprightBitmap(), "S2_${winnerIndex}_2_SegInput")
 
                 val segmentationResult = segmentationCheck.run(segmentationProvider)
 
                 if (preferenceStore.get(ProcessingSettings.SAVE_SEGMENTATION_INPUT)) {
-                    controller.saveBitmap(
+                    saveBitmap(
                         segmentationProvider.getAsUprightBitmap(),
                         "SegInput"
                     )
@@ -307,14 +308,14 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
                         segmentationProvider.clearCache()
 
                         if (preferenceStore.get(ProcessingSettings.SAVE_FINAL_OUTPUT)) {
-                            controller.saveBitmap(finalBitmap, "FinalOutput")
+                            saveBitmap(finalBitmap, "FinalOutput")
                             segmentationResult.data.mask?.let {
-                                controller.saveBitmap(it, "FinalOutputMask")
+                                saveBitmap(it, "FinalOutputMask")
                             }
                         }
 
                         Log.i(TAG, "STAGE2_DEBUG [$winnerIndex] SEG_OUTPUT")
-                        controller.saveBitmap(finalBitmap, "S2_${winnerIndex}_3_SegOutput")
+                        saveBitmap(finalBitmap, "S2_${winnerIndex}_3_SegOutput")
 
                         SegmentedFrame(
                             processingId = processingId,
@@ -340,9 +341,9 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
 
             Log.i(TAG, "STAGE2_DEBUG [$winnerIndex] SEGMENTED_FRAME finalBitmap=${segmentedFrame.finalBitmap.width}x${segmentedFrame.finalBitmap.height} fullBitmap=${segmentedFrame.fullBitmap.width}x${segmentedFrame.fullBitmap.height} croppedBitmap=${segmentedFrame.croppedBitmap.width}x${segmentedFrame.croppedBitmap.height}")
 
-            controller.saveBitmap(segmentedFrame.finalBitmap, "S2_${winnerIndex}_SF_finalBitmap")
-            controller.saveBitmap(segmentedFrame.fullBitmap, "S2_${winnerIndex}_SF_fullBitmap")
-            controller.saveBitmap(segmentedFrame.croppedBitmap, "S2_${winnerIndex}_SF_croppedBitmap")
+            saveBitmap(segmentedFrame.finalBitmap, "S2_${winnerIndex}_SF_finalBitmap")
+            saveBitmap(segmentedFrame.fullBitmap, "S2_${winnerIndex}_SF_fullBitmap")
+            saveBitmap(segmentedFrame.croppedBitmap, "S2_${winnerIndex}_SF_croppedBitmap")
 
             blurSortedIndices.forEach { _ ->
                 addToFinalBuffer(segmentedFrame)
@@ -369,7 +370,7 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
             )
 
             Log.i(TAG, "STAGE2_DEBUG [$winnerIndex] RESCORE_INPUT size=${finalScoreProvider.width}x${finalScoreProvider.height}")
-            controller.saveBitmap(finalScoreProvider.getAsUprightBitmap(), "S2_${winnerIndex}_4_RescoreInput")
+            saveBitmap(finalScoreProvider.getAsUprightBitmap(), "S2_${winnerIndex}_4_RescoreInput")
 
             val (fingerFullByteArray, fullSize) = bestFrame.getByteArray(
                 requiresCropping = false,
@@ -383,7 +384,7 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
             )
 
             Log.i(TAG, "STAGE2_DEBUG [$winnerIndex] FINGER_RESCORE_INPUT size=${finalFingerCheckProvider.width}x${finalFingerCheckProvider.height}")
-            controller.saveBitmap(finalFingerCheckProvider.getAsUprightBitmap(), "S2_${winnerIndex}_5_FingerRescoreInput")
+            saveBitmap(finalFingerCheckProvider.getAsUprightBitmap(), "S2_${winnerIndex}_5_FingerRescoreInput")
 
             val (finalBlurResult, finalFingerResult) =
                 withContext(blurExecutor.asCoroutineDispatcher()) {
@@ -437,7 +438,7 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
                         finalFingerResult.confidence
                     ).removePrefix("0")
 
-                controller.saveBitmap(
+                saveBitmap(
                     finalFingerCheckProvider.getAsUprightBitmap(),
                     "FinalFingerCheckInput_$passLabel($confFormatted)"
                 )
@@ -571,5 +572,11 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
         super.close()
         blurExecutor.shutdown()
         Log.i(TAG, "close()")
+    }
+
+    suspend fun saveBitmap(bitmap: Bitmap, name: String) {
+        if (flagSaveBitmap) {
+            controller.saveBitmap(bitmap, name)
+        }
     }
 }
