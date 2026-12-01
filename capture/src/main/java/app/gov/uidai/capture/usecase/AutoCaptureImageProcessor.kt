@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.os.SystemClock
 import android.util.Log
 import android.util.Size
 import app.gov.uidai.capture.R
@@ -141,20 +142,20 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
 
     private val isSegmentationEnabled = false
     private val flagSaveBitmap = true
-
     @SuppressLint("DefaultLocale")
     override suspend fun processStage2(candidateBatch: List<CameraFrame>) {
         val processingId = candidateBatch.first().processingId
+        val stage2Start = SystemClock.uptimeMillis()
         Log.d(TAG, "Processing Stage 2 for batch #$processingId")
 
         try {
             listener.onStage2ProcessingStageUpdate(ProcessingStage.BLUR)
 
+            val blurOnCrop = preferenceStore.get(ProcessingSettings.CROPPED_INPUT_TO_BLUR_MODEL)
+
             val imageDataProviders = candidateBatch.map { frame ->
                 val (byteArray, byteArraySize) = frame.getByteArray(
-                    requiresCropping = preferenceStore.get(
-                        ProcessingSettings.CROPPED_INPUT_TO_BLUR_MODEL
-                    ),
+                    requiresCropping = blurOnCrop,
                     cutoutRect = provider.getCutoutRectInImageCoordinates(
                         Size(frame.width, frame.height),
                         frame.rotationDegrees
@@ -187,24 +188,16 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
                 saveBitmap(dataProvider.getAsUprightBitmap(), "S2_${i}_1_RankInput_conf${conf}")
             }
 
-            val isBlurPassed = blurResults.any { it.allPassed }
-
             if (preferenceStore.get(ProcessingSettings.SAVE_BLUR_INPUT)) {
                 imageDataProviders.forEachIndexed { i, dataProvider ->
                     val conf = blurResults[i].primaryConfidence
-                    val confFormatted =
-                        String.format("%.2f", conf).removePrefix("0")
-
-                    saveBitmap(
-                        dataProvider.getAsUprightBitmap(),
-                        "BlurInput($confFormatted)"
-                    )
+                    val confFormatted = String.format("%.2f", conf).removePrefix("0")
+                    saveBitmap(dataProvider.getAsUprightBitmap(), "BlurInput($confFormatted)")
                 }
             }
 
-            imageDataProviders.forEach { it.clearCache() }
-
-            if (!isBlurPassed) {
+            if (blurResults.none { it.allPassed }) {
+                imageDataProviders.forEach { it.clearCache() }
                 Log.w(
                     TAG,
                     "STAGE2_REJECT -- Blur failed. Per-candidate: " +
@@ -212,50 +205,41 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
                                 "candidate$i=[${r.describe()}]"
                             }.joinToString(" | ")
                 )
-
-                listener.onStage2Result(
-                    passed = false,
-                    errors = listOf(Error.Blur)
-                )
+                listener.onStage2Result(passed = false, errors = listOf(Error.Blur))
                 return
             }
 
-            // ----------------------------------------------------------------------
-            // SEGMENTATION (skipped when isSegmentationEnabled is false)
-            // ----------------------------------------------------------------------
-
-            val blurSortedIndices = blurResults.indices
+            val winnerIndex = blurResults.indices
                 .filter { blurResults[it].allPassed }
-                .sortedByDescending {
-                    blurResults[it].primaryConfidence
-                }
-
-            Log.i(TAG, "STAGE2_DEBUG WINNER=candidate ${blurSortedIndices.firstOrNull()} of ${blurResults.size}, order=$blurSortedIndices")
-
-            val winnerIndex = blurSortedIndices.first()
+                .maxBy { blurResults[it].primaryConfidence }
             val bestFrame = candidateBatch[winnerIndex]
+            val winnerBlurScore = blurResults[winnerIndex].primaryConfidence
+            Log.i(TAG, "STAGE2_DEBUG WINNER=candidate $winnerIndex of ${blurResults.size} conf=$winnerBlurScore")
 
             val cutoutRect = provider.getCutoutRectInImageCoordinates(
                 Size(bestFrame.width, bestFrame.height),
                 bestFrame.rotationDegrees
             )
 
-            // Needed with or without segmentation.
-            val (fullByteArray, fullByteArraySize) = bestFrame.getByteArray(
-                requiresCropping = false,
-                cutoutRect = cutoutRect
-            )
-            val fullBitmap = fullByteArray
-                .toBitmap(fullByteArraySize)
-                .rotate(bestFrame.rotationDegrees)
+            // The winner's crop was already converted during ranking, so reuse it.
+            // Its bitmap becomes the delivered image, so it must never be clearCache()'d.
+            val winnerProvider = if (blurOnCrop) {
+                imageDataProviders[winnerIndex]
+            } else {
+                val (croppedByteArray, croppedSize) = bestFrame.getByteArray(
+                    requiresCropping = true,
+                    cutoutRect = cutoutRect
+                )
+                ImageDataProvider(croppedByteArray, croppedSize.width, croppedSize.height, bestFrame.rotationDegrees)
+            }
+            imageDataProviders.forEachIndexed { i, p ->
+                if (!(blurOnCrop && i == winnerIndex)) p.clearCache()
+            }
+            val croppedBitmap = winnerProvider.getAsUprightBitmap()
 
-            val (croppedByteArray, croppedByteArraySize) = bestFrame.getByteArray(
-                requiresCropping = true,
-                cutoutRect = cutoutRect
-            )
-            val croppedBitmap = croppedByteArray
-                .toBitmap(croppedByteArraySize)
-                .rotate(bestFrame.rotationDegrees)
+            // ----------------------------------------------------------------------
+            // SEGMENTATION (skipped when isSegmentationEnabled is false)
+            // ----------------------------------------------------------------------
 
             val segmentedFrame = if (isSegmentationEnabled) {
                 listener.onStage2ProcessingStageUpdate(ProcessingStage.SEGMENTATION)
@@ -281,10 +265,7 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
                 val segmentationResult = segmentationCheck.run(segmentationProvider)
 
                 if (preferenceStore.get(ProcessingSettings.SAVE_SEGMENTATION_INPUT)) {
-                    saveBitmap(
-                        segmentationProvider.getAsUprightBitmap(),
-                        "SegInput"
-                    )
+                    saveBitmap(segmentationProvider.getAsUprightBitmap(), "SegInput")
                 }
 
                 Log.d(TAG, "Segmentation Result: $segmentationResult")
@@ -320,7 +301,6 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
                         SegmentedFrame(
                             processingId = processingId,
                             finalBitmap = finalBitmap,
-                            fullBitmap = fullBitmap,
                             croppedBitmap = croppedBitmap,
                             timestamp = bestFrame.timestamp,
                             finalMask = segmentationResult.data.mask
@@ -332,204 +312,44 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
                 SegmentedFrame(
                     processingId = processingId,
                     finalBitmap = croppedBitmap,
-                    fullBitmap = fullBitmap,
                     croppedBitmap = croppedBitmap,
-                    timestamp = bestFrame.timestamp,
-                    finalMask = null
+                    timestamp = bestFrame.timestamp
                 )
             }
 
-            Log.i(TAG, "STAGE2_DEBUG [$winnerIndex] SEGMENTED_FRAME finalBitmap=${segmentedFrame.finalBitmap.width}x${segmentedFrame.finalBitmap.height} fullBitmap=${segmentedFrame.fullBitmap.width}x${segmentedFrame.fullBitmap.height} croppedBitmap=${segmentedFrame.croppedBitmap.width}x${segmentedFrame.croppedBitmap.height}")
-
+            Log.i(TAG, "STAGE2_DEBUG [$winnerIndex] SEGMENTED_FRAME finalBitmap=${segmentedFrame.finalBitmap.width}x${segmentedFrame.finalBitmap.height}")
             saveBitmap(segmentedFrame.finalBitmap, "S2_${winnerIndex}_SF_finalBitmap")
-            saveBitmap(segmentedFrame.fullBitmap, "S2_${winnerIndex}_SF_fullBitmap")
-            saveBitmap(segmentedFrame.croppedBitmap, "S2_${winnerIndex}_SF_croppedBitmap")
-
-            blurSortedIndices.forEach { _ ->
-                addToFinalBuffer(segmentedFrame)
-            }
 
             // ----------------------------------------------------------------------
-            // FINGER DETECTION
+            // BRIGHTNESS / GLARE on the delivered crop
             // ----------------------------------------------------------------------
 
-            listener.onStage2ProcessingStageUpdate(
-                ProcessingStage.FINGER_DETECTION
-            )
-
-            val (byteArray, actualSize) = bestFrame.getByteArray(
-                requiresCropping = true,
-                cutoutRect = cutoutRect
-            )
-
-            val finalScoreProvider = ImageDataProvider(
-                byteArray,
-                actualSize.width,
-                actualSize.height,
-                bestFrame.rotationDegrees
-            )
-
-            Log.i(TAG, "STAGE2_DEBUG [$winnerIndex] RESCORE_INPUT size=${finalScoreProvider.width}x${finalScoreProvider.height}")
-            saveBitmap(finalScoreProvider.getAsUprightBitmap(), "S2_${winnerIndex}_4_RescoreInput")
-
-            val (fingerFullByteArray, fullSize) = bestFrame.getByteArray(
-                requiresCropping = false,
-                cutoutRect = cutoutRect
-            )
-            val finalFingerCheckProvider = ImageDataProvider(
-                fingerFullByteArray,
-                fullSize.width,
-                fullSize.height,
-                bestFrame.rotationDegrees
-            )
-
-            Log.i(TAG, "STAGE2_DEBUG [$winnerIndex] FINGER_RESCORE_INPUT size=${finalFingerCheckProvider.width}x${finalFingerCheckProvider.height}")
-            saveBitmap(finalFingerCheckProvider.getAsUprightBitmap(), "S2_${winnerIndex}_5_FingerRescoreInput")
-
-            val (finalBlurResult, finalFingerResult) =
-                withContext(blurExecutor.asCoroutineDispatcher()) {
-
-                    val blurDeferreds = stage2BlurChecks.map { check ->
-                        async {
-                            check.run(finalScoreProvider)
-                        }
-                    }
-
-                    val fingerDeferred = async {
-                        mediapipeFinger.run(finalFingerCheckProvider)
-                    }
-
-                    Stage2BlurResult(
-                        blurDeferreds.awaitAll()
-                    ) to fingerDeferred.await()
+            val (finalBrightnessResult, finalGlareResult) = coroutineScope {
+                val brightnessDeferred = async {
+                    stage1Methods[BRIGHTNESS_CHECK]!!.run(winnerProvider)
                 }
-
-            val finalBlurConfidence =
-                finalBlurResult.primaryConfidence
-
-            Log.i(
-                TAG,
-                "FINAL_BLUR_RESCORE -- ${finalBlurResult.describe()} " +
-                        "(this IS the delivered image)"
-            )
-
-            Log.i(
-                TAG,
-                "BLUR_INPUT_SIZE -- crop before resize: " +
-                        "${segmentedFrame.croppedBitmap.width}x" +
-                        "${segmentedFrame.croppedBitmap.height}"
-            )
-
-            Log.i(
-                TAG,
-                "FINAL_FINGER_RESCORE -- passed=${finalFingerResult.passed} " +
-                        "confidence=${finalFingerResult.confidence} " +
-                        "status=${(finalFingerResult as? ProcessingResult.Failed)?.status} " +
-                        "(this IS the delivered image)"
-            )
-
-            if (preferenceStore.get(ProcessingSettings.SAVE_FINAL_OUTPUT)) {
-                val passLabel =
-                    if (finalFingerResult.passed) "PASS" else "FAIL"
-
-                val confFormatted =
-                    String.format(
-                        "%.2f",
-                        finalFingerResult.confidence
-                    ).removePrefix("0")
-
-                saveBitmap(
-                    finalFingerCheckProvider.getAsUprightBitmap(),
-                    "FinalFingerCheckInput_$passLabel($confFormatted)"
-                )
+                val glareDeferred = async {
+                    stage1Methods[GLARE_CHECK]!!.run(winnerProvider)
+                }
+                brightnessDeferred.await() to glareDeferred.await()
             }
 
-            finalFingerCheckProvider.clearCache()
-
-            if (!finalBlurResult.allPassed) {
-                Log.w(
-                    TAG,
-                    "STAGE2_REJECT -- Final delivered crop failed " +
-                            "blur re-check: ${finalBlurResult.describe()} " +
-                            "(ranking-stage had suggested " +
-                            "primaryConfidence=${blurResults[blurSortedIndices.first()].primaryConfidence})"
+            addToFinalBuffer(
+                segmentedFrame.copy(
+                    blurScore = winnerBlurScore,
+                    brightnessScore = finalBrightnessResult.confidence,
+                    glareScore = finalGlareResult.confidence
                 )
-
-                finalScoreProvider.clearCache()
-
-                listener.onStage2Result(
-                    passed = false,
-                    errors = listOf(Error.Blur)
-                )
-                return
-            }
-
-//            if (!finalFingerResult.passed) {
-//                Log.w(
-//                    TAG,
-//                    "STAGE2_REJECT -- Final delivered crop failed " +
-//                            "finger-presence re-check: " +
-//                            "confidence=${finalFingerResult.confidence}"
-//                )
-//
-//                finalScoreProvider.clearCache()
-//
-//                listener.onStage2Result(
-//                    passed = false,
-//                    errors = listOf(
-//                        Error.New(
-//                            titleRes = R.string.error_title_finger,
-//                            descriptionRes = R.string.error_desc_finger,
-//                            imageRes = R.drawable.ic_android_black_24dp,
-//                            processingStage = ProcessingStage.FINGER_DETECTION
-//                        )
-//                    )
-//                )
-//                return
-//            }
-
-            val (finalBrightnessResult, finalGlareResult) =
-                coroutineScope {
-
-                    val brightnessDeferred = async {
-                        stage1Methods[BRIGHTNESS_CHECK]!!
-                            .run(finalScoreProvider)
-                    }
-
-                    val glareDeferred = async {
-                        stage1Methods[GLARE_CHECK]!!
-                            .run(finalScoreProvider)
-                    }
-
-                    brightnessDeferred.await() to glareDeferred.await()
-                }
-
-            finalScoreProvider.clearCache()
-
-            val finalSegmentedFrame = segmentedFrame.copy(
-                blurScore = finalBlurConfidence,
-                brightnessScore = finalBrightnessResult.confidence,
-                glareScore = finalGlareResult.confidence
             )
 
             stopCaptureTimer()
+            Log.i(TAG, "STAGE2_TIME total=${SystemClock.uptimeMillis() - stage2Start}ms")
 
-            listener.onStage2Result(
-                passed = true,
-                listOf()
-            )
+            listener.onStage2Result(passed = true, listOf())
 
         } catch (e: Exception) {
-            Log.e(
-                TAG,
-                "Error in Stage 2 processing",
-                e
-            )
-
-            listener.onStage2Result(
-                passed = false,
-                listOf(Error.SomethingWentWrong)
-            )
+            Log.e(TAG, "Error in Stage 2 processing", e)
+            listener.onStage2Result(passed = false, listOf(Error.SomethingWentWrong))
         }
     }
 

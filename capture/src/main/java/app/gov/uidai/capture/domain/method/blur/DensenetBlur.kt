@@ -59,6 +59,7 @@ class DensenetBlur(
      * Detect blur from bitmap image
      */
     @SuppressLint("DefaultLocale")
+    @Synchronized
     fun detectBlur(bitmap: Bitmap, blurThreshold: Float): BlurResult? {
         return try {
             // Preprocess Image

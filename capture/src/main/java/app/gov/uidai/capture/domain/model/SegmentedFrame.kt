@@ -9,7 +9,7 @@ data class SegmentedFrame(
     val processingId: Long,
     val finalBitmap: Bitmap,
     val finalMask: Bitmap? = null,
-    val fullBitmap: Bitmap,
+    val fullBitmap: Bitmap? = null,
     val croppedBitmap: Bitmap,
     val timestamp: Long,
     val blurScore: Float = 0f,
