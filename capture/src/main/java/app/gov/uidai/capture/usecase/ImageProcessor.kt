@@ -356,9 +356,16 @@ abstract class ImageProcessor(
                         val t0 = SystemClock.uptimeMillis()
                         val boxes = analyzer.detect(frame)
                         val swapped = frame.rotationDegrees == 90 || frame.rotationDegrees == 270
-                        val upright = if (swapped) Size(frame.height, frame.width) else Size(frame.width, frame.height)
+                        val upright = if (swapped) Size(frame.height, frame.width) else Size(
+                            frame.width,
+                            frame.height
+                        )
                         val distances = boxes.map {
-                            controller.getYoloFingerDistanceMM(it, upright, frame.rotationDegrees) * fingerWidthFactor
+                            controller.getYoloFingerDistanceMM(
+                                it,
+                                upright,
+                                frame.rotationDegrees
+                            ) * fingerWidthFactor
                         }
 
                         // Box nearest the frame centre; ignore boxes covering most of the frame.
@@ -377,7 +384,13 @@ abstract class ImageProcessor(
                         Log.i(
                             "YOLO_SINGLE",
                             "boxes=${boxes.size} took=${SystemClock.uptimeMillis() - t0}ms " +
-                                    "picked=${picked?.let { "w=${boxes[it].width().toInt()}px d=${distances[it].toInt()}mm" } ?: "none"} " +
+                                    "picked=${
+                                        picked?.let {
+                                            "w=${
+                                                boxes[it].width().toInt()
+                                            }px d=${distances[it].toInt()}mm"
+                                        } ?: "none"
+                                    } " +
                                     "smoothed=${fingerDistanceTracker.smoothedMM()?.toInt()}mm " +
                                     "target=${fingerDistanceTracker.targetMM.toInt()}mm " +
                                     "verdict=${fingerDistanceTracker.verdict()} gate=${fingerDistanceTracker.isGoodAndStable()}"
@@ -510,9 +523,10 @@ abstract class ImageProcessor(
 
             isStage1Passed.set(isStage1PassedGate)
 
-            val gateState = "blur=${blurRunner.isConfident()} finger=${fingerRunner.isConfident()} " +
-                    "glare=${glareRunner.isConfident()} bright=${brightnessRunner.isConfident()} " +
-                    "focus=${provider.isFocusLockedForCapture} distance=$distanceVerdict ok=$distanceOk"
+            val gateState =
+                "blur=${blurRunner.isConfident()} finger=${fingerRunner.isConfident()} " +
+                        "glare=${glareRunner.isConfident()} bright=${brightnessRunner.isConfident()} " +
+                        "focus=${provider.isFocusLockedForCapture} distance=$distanceVerdict ok=$distanceOk"
             if (gateState != lastGateState) {
                 lastGateState = gateState
                 Log.d(TAG, "STAGE1_GATE $gateState")
