@@ -194,6 +194,8 @@ abstract class ImageProcessor(
     private val isStage2Processing = AtomicBoolean(false)
     private val isCaptured = AtomicBoolean(false)
     protected val isStage1Passed = AtomicBoolean(false)
+
+    private var lastGateState = ""
     private val firstScoreEmitted = AtomicBoolean(false)
 
     private data class BestFrameCandidate(val frame: CameraFrame, val stage1BlurConfidence: Float)
@@ -507,6 +509,14 @@ abstract class ImageProcessor(
             }
 
             isStage1Passed.set(isStage1PassedGate)
+
+            val gateState = "blur=${blurRunner.isConfident()} finger=${fingerRunner.isConfident()} " +
+                    "glare=${glareRunner.isConfident()} bright=${brightnessRunner.isConfident()} " +
+                    "focus=${provider.isFocusLockedForCapture} distance=$distanceVerdict ok=$distanceOk"
+            if (gateState != lastGateState) {
+                lastGateState = gateState
+                Log.d(TAG, "STAGE1_GATE $gateState")
+            }
 
             if (isStage1PassedGate) {
                 stage1PassedTime.compareAndSet(null, SystemClock.uptimeMillis())

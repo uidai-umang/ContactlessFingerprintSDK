@@ -8,18 +8,19 @@ import app.gov.uidai.capture.domain.config.BlurSettings
 import app.gov.uidai.capture.domain.model.CameraFrame
 import app.gov.uidai.capture.domain.model.ImageDataProvider
 import app.gov.uidai.capture.domain.model.ImageProcessingMethod
-import app.gov.uidai.capture.domain.model.ProcessingResult
 import app.gov.uidai.capture.pref.PreferenceStore
 import app.gov.uidai.capture.usecase.CutoutRectUtils
 import app.gov.uidai.capture.usecase.ImageProcessor
 import app.gov.uidai.capture.usecase.ProcessingSettings
 import app.gov.uidai.capture.utils.BlurGate
 import app.gov.uidai.capture.utils.RollingConfidence
+import app.gov.uidai.capture.domain.model.ProcessingResult
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.selects.select
+import java.util.concurrent.atomic.AtomicBoolean
 
 class BlurCheckRunner(
     private val laplacianBlur: ImageProcessingMethod<Unit>,
@@ -46,6 +47,7 @@ class BlurCheckRunner(
     @Volatile var lastConfidence: Float = 0f
         private set
 
+    private val densenetBusy = AtomicBoolean(false)
     private var lastFailSaveMs = 0L
 
     fun currentThreshold(): Float = laplacianGate.currentThreshold()
@@ -68,57 +70,10 @@ class BlurCheckRunner(
                 croppedByteArray, croppedByteArraySize.width, croppedByteArraySize.height, frame.rotationDegrees
             )
 
-            val winner: NamedResult? = coroutineScope {
-                val lapDeferred = async {
-                    try {
-                        val t0 = SystemClock.uptimeMillis()
-                        val r = laplacianBlur.run(imageDataProvider)
-                        Log.d(TAG, "CALL_DURATION Laplacian=${SystemClock.uptimeMillis() - t0}ms confidence=${r.confidence} thread=${Thread.currentThread().name}")
-                        NamedResult("Laplacian", r, r.confidence >= laplacianGate.currentThreshold())
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Laplacian check failed", e)
-                        null
-                    }
-                }
-                val dnDeferred = async {
-                    try {
-                        val t0 = SystemClock.uptimeMillis()
-                        val r = densenetBlur.run(imageDataProvider)
-                        Log.d(TAG, "CALL_DURATION Densenet=${SystemClock.uptimeMillis() - t0}ms confidence=${r.confidence} thread=${Thread.currentThread().name}")
-                        NamedResult("DenseNet", r, r.confidence >= densenetGate.currentThreshold())
-                    } catch (e: Exception) {
-                        Log.e(TAG, "DenseNet check failed", e)
-                        null
-                    }
-                }
-
-                val first = select {
-                    lapDeferred.onAwait { it }
-                    dnDeferred.onAwait { it }
-                }
-
-                if (first?.passed == true) {
-                    first
-                } else {
-                    val second = if (lapDeferred.isCompleted) dnDeferred.await() else lapDeferred.await()
-//                    when {
-//                        second?.passed == true -> second
-//                        first != null -> first
-//                        else -> second
-//                    }
-
-                    if (second?.passed == true) {
-                        second
-                    } else {
-                        saveStage1BlurFail(imageDataProvider, first, second)
-                        first ?: second
-                    }
-                }
-            }
+            val winner = checkBlur(imageDataProvider)
 
             if (winner == null) {
                 Log.w(TAG, "Both Laplacian and DenseNet failed for this frame")
-                imageDataProvider.clearCache()
                 return
             }
 
@@ -135,7 +90,6 @@ class BlurCheckRunner(
                 val confFormatted = String.format("%.2f", blurResult.confidence).removePrefix("0")
                 controller.saveBitmap(imageDataProvider.getAsUprightBitmap(), "SharpImage($methodName,$confFormatted)")
             }
-            imageDataProvider.clearCache()
 
             Log.d(TAG, "Blur result via $methodName: passed=$passed confidence=${blurResult.confidence}")
 
@@ -146,6 +100,57 @@ class BlurCheckRunner(
         } catch (e: Exception) {
             Log.e(TAG, "Error in Blur processing", e)
         }
+    }
+
+    /**
+     * Runs Laplacian and DenseNet in parallel.
+     * Returns as soon as either passes; returns a failed result only when neither passes.
+     */
+    private suspend fun checkBlur(input: ImageDataProvider): NamedResult? {
+        // Launch in the blur loop's own coroutine, so we don't wait for the slower check.
+        val loopScope = CoroutineScope(currentCoroutineContext())
+
+        val lap = loopScope.async(Dispatchers.Default) {
+            timedCheck("Laplacian", laplacianBlur, input, laplacianGate)
+        }
+
+        // Skip DenseNet if the previous frame's call is still running, otherwise calls pile up.
+        if (!densenetBusy.compareAndSet(false, true)) return lap.await()
+
+        val dn = loopScope.async(Dispatchers.Default) {
+            try {
+                timedCheck("DenseNet", densenetBlur, input, densenetGate)
+            } finally {
+                densenetBusy.set(false)
+            }
+        }
+
+        val first = select {
+            lap.onAwait { it }
+            dn.onAwait { it }
+        }
+        if (first?.passed == true) return first
+
+        val second = if (lap.isCompleted) dn.await() else lap.await()
+        if (second?.passed == true) return second
+
+        saveStage1BlurFail(input, first, second)
+        return first ?: second
+    }
+
+    private fun timedCheck(
+        name: String,
+        check: ImageProcessingMethod<Unit>,
+        input: ImageDataProvider,
+        gate: BlurGate
+    ): NamedResult? = try {
+        val t0 = SystemClock.uptimeMillis()
+        val r = check.run(input)
+        Log.d(TAG, "CALL_DURATION $name=${SystemClock.uptimeMillis() - t0}ms confidence=${r.confidence}")
+        NamedResult(name, r, r.confidence >= gate.currentThreshold())
+    } catch (e: Exception) {
+        Log.e(TAG, "$name check failed", e)
+        null
     }
 
     @SuppressLint("DefaultLocale")
