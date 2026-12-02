@@ -47,7 +47,6 @@ import app.gov.uidai.capture.usecase.runner.GlareCheckRunner
 import app.gov.uidai.capture.usecase.single.FingerDistanceTracker
 import app.gov.uidai.capture.usecase.single.FingerYoloAnalyzer
 import app.gov.uidai.capture.utils.extension.toByteArray
-import app.gov.uidai.capture.utils.logExecutionTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -195,9 +194,6 @@ abstract class ImageProcessor(
     private val isCaptured = AtomicBoolean(false)
     protected val isStage1Passed = AtomicBoolean(false)
 
-    private var lastGateState = ""
-    private val firstScoreEmitted = AtomicBoolean(false)
-
     private data class BestFrameCandidate(val frame: CameraFrame, val stage1BlurConfidence: Float)
 
     private val bestStage1Frame = AtomicReference<BestFrameCandidate?>(null)
@@ -215,13 +211,8 @@ abstract class ImageProcessor(
     abstract val DELAY_IN_ACCUMULATION_OF_FRAMES: Long
     abstract val isReadyForAccumulation: Boolean
 
-    // NEW -- dedicated pool for the five continuously-running loops below,
+    // Dedicated pool for the continuously-running loops below,
     // isolated from Dispatchers.Default's shared, CPU-core-sized pool.
-    // These loops run for the ENTIRE lifetime of the capture screen, doing
-    // real CPU-bound work (TFLite, Chaquopy, MediaPipe) every ~33ms --
-    // leaving them on Dispatchers.Default meant they permanently competed
-    // with everything else (including main-thread scheduling) for that
-    // shared, small pool.
     private val stage1LoopsDispatcher = Executors.newFixedThreadPool(6) { r ->
         Thread(r, "Stage1LoopThread").apply { priority = Thread.NORM_PRIORITY }
     }.asCoroutineDispatcher()
@@ -241,12 +232,10 @@ abstract class ImageProcessor(
         fingerWidthFactor = FINGER_WIDTH_FACTOR.entries
             .firstOrNull { position.endsWith(it.key) }?.value ?: 1.0f
         fingerDistanceTracker.reset()
-        Log.i("YOLO_SINGLE", "finger=$position widthFactor=$fingerWidthFactor")
     }
 
     init {
         startProcessingLoop()
-        Log.i(TAG, "Image Processor Initialized")
     }
 
     private var stage1Job: Job? = null
@@ -255,16 +244,6 @@ abstract class ImageProcessor(
     private var blurCheckJob: Job? = null
     private var accumulatorJob: Job? = null
     private var stage2Job: Job? = null
-
-    private val captureStartTime = AtomicLong(0L)
-    protected fun startCaptureTimer() =
-        captureStartTime.compareAndSet(0L, SystemClock.elapsedRealtime())
-
-    protected fun stopCaptureTimer() {
-        val elapsed = SystemClock.elapsedRealtime() - captureStartTime.get()
-        Log.i("CAPTURE_BENCHMARK", "Capture completed in ${elapsed}ms (${elapsed / 1000.0}s)")
-        captureStartTime.set(0L)
-    }
 
     private fun startProcessingLoop() {
         stage1Job = coroutineScope.launch(stage1LoopsDispatcher) {
@@ -278,7 +257,7 @@ abstract class ImageProcessor(
                 ) {
                     try {
                         ensureActive()
-                        logExecutionTime(TAG, "STAGE.1") { processStage1(frame) }
+                        processStage1(frame)
                     } finally {
                         isStage1Processing.set(false)
                     }
@@ -323,7 +302,7 @@ abstract class ImageProcessor(
                 val frame = latestRawFrame2.getAndSet(null)
                 val startTime = System.currentTimeMillis()
                 if (frame != null && !isCaptured.get()) {
-                    logExecutionTime(TAG, "Blur") { blurRunner.run(frame) }
+                    blurRunner.run(frame)
                 }
                 delay(max(1, 33 - (System.currentTimeMillis() - startTime)))
             }
@@ -353,7 +332,6 @@ abstract class ImageProcessor(
                 val analyzer = fingerYoloAnalyzer
                 if (frame != null && analyzer != null && !isCaptured.get()) {
                     try {
-                        val t0 = SystemClock.uptimeMillis()
                         val boxes = analyzer.detect(frame)
                         val swapped = frame.rotationDegrees == 90 || frame.rotationDegrees == 270
                         val upright = if (swapped) Size(frame.height, frame.width) else Size(
@@ -380,25 +358,10 @@ abstract class ImageProcessor(
                                 dx * dx + dy * dy
                             }
                         fingerDistanceTracker.record(picked?.let { distances[it] })
-
-                        Log.i(
-                            "YOLO_SINGLE",
-                            "boxes=${boxes.size} took=${SystemClock.uptimeMillis() - t0}ms " +
-                                    "picked=${
-                                        picked?.let {
-                                            "w=${
-                                                boxes[it].width().toInt()
-                                            }px d=${distances[it].toInt()}mm"
-                                        } ?: "none"
-                                    } " +
-                                    "smoothed=${fingerDistanceTracker.smoothedMM()?.toInt()}mm " +
-                                    "target=${fingerDistanceTracker.targetMM.toInt()}mm " +
-                                    "verdict=${fingerDistanceTracker.verdict()} gate=${fingerDistanceTracker.isGoodAndStable()}"
-                        )
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        Log.w("YOLO_SINGLE", "yolo failed", e)
+                        Log.w(TAG, "YOLO distance check failed", e)
                     }
                 }
                 delay(100)
@@ -406,7 +369,7 @@ abstract class ImageProcessor(
         }
 
         // stage2Job stays on Dispatchers.Default -- event-driven
-        // (collectLatest), not a busy-polling loop like the five above.
+        // (collectLatest), not a busy-polling loop like the ones above.
         stage2Job = coroutineScope.launch(Dispatchers.Default) {
             capturedFrameFlow.collectLatest {
                 if (it != null && getFinalBufferSize() < REQUIRED_SUCCESSFUL_IMAGES &&
@@ -414,7 +377,7 @@ abstract class ImageProcessor(
                 ) {
                     try {
                         listener.onStartStage2Processing()
-                        logExecutionTime(TAG, "STAGE.2") { processStage2(it) }
+                        processStage2(it)
                     } finally {
                         isStage2Processing.set(false)
                         listener.onStopStage2Processing()
@@ -523,15 +486,6 @@ abstract class ImageProcessor(
 
             isStage1Passed.set(isStage1PassedGate)
 
-            val gateState =
-                "blur=${blurRunner.isConfident()} finger=${fingerRunner.isConfident()} " +
-                        "glare=${glareRunner.isConfident()} bright=${brightnessRunner.isConfident()} " +
-                        "focus=${provider.isFocusLockedForCapture} distance=$distanceVerdict ok=$distanceOk"
-            if (gateState != lastGateState) {
-                lastGateState = gateState
-                Log.d(TAG, "STAGE1_GATE $gateState")
-            }
-
             if (isStage1PassedGate) {
                 stage1PassedTime.compareAndSet(null, SystemClock.uptimeMillis())
             } else {
@@ -582,12 +536,6 @@ abstract class ImageProcessor(
                     passed = fingerRunner.passed
                 )
             )
-            if (firstScoreEmitted.compareAndSet(false, true)) {
-                Log.i(
-                    "UX_BENCHMARK",
-                    "TIME_TO_FIRST_SCORE = ${SystemClock.elapsedRealtime() - captureStartTime.get()}ms"
-                )
-            }
             listener.onStage1ResultValues(liveScores)
             listener.onStage1Result(isStage1Passed.get(), warnings, passedProcessingStages)
         } catch (e: Exception) {
@@ -609,12 +557,6 @@ abstract class ImageProcessor(
                     val storedBest = bestStage1Frame.get()?.frame
                     val finalBatch = if (storedBest != null) freshBatch + storedBest else freshBatch
                     _capturedFrameFlow.update { finalBatch }
-                    val stage1Duration = SystemClock.elapsedRealtime() - captureStartTime.get()
-                    Log.i(
-                        "STAGE1_BENCHMARK",
-                        "Stage 1 completed in ${stage1Duration}ms (${stage1Duration / 1000.0}s)"
-                    )
-                    Log.i(TAG, "Dispatched a batch of ${finalBatch.size} frames to Stage 2.")
                 }
             }
         } catch (e: Exception) {
@@ -628,7 +570,6 @@ abstract class ImageProcessor(
         if (isCollectingImage.compareAndSet(false, true)) {
             try {
                 val image = reader.acquireLatestImage() ?: return
-                startCaptureTimer()
                 val processingId = processingCounter.incrementAndGet()
                 image.use {
                     val cameraFrame = CameraFrame(
@@ -722,7 +663,7 @@ abstract class ImageProcessor(
         fun onStage1Result(
             passed: Boolean,
             warnings: List<Warning>,
-            passedChecks: List<ProcessingStage>
+            passedProcessingStages: List<ProcessingStage>
         )
 
         fun onStage1ResultValues(values: LiveQualityScores)

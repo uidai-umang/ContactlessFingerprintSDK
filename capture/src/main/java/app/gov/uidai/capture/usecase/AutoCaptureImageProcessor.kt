@@ -5,10 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.os.SystemClock
 import android.util.Log
 import android.util.Size
-import app.gov.uidai.capture.R
 import app.gov.uidai.capture.domain.config.BrightnessConfig
 import app.gov.uidai.capture.domain.config.GlareConfig
 import app.gov.uidai.capture.domain.method.blur.LaplacianBlurMethod
@@ -24,8 +22,7 @@ import app.gov.uidai.capture.usecase.factory.BlurCheckFactory
 import app.gov.uidai.capture.usecase.factory.FingerCheckFactory
 import app.gov.uidai.capture.usecase.factory.SegmentationFactory
 import app.gov.uidai.capture.usecase.single.FingerYoloAnalyzer
-import app.gov.uidai.capture.utils.extension.rotate
-import app.gov.uidai.capture.utils.extension.toBitmap
+import app.gov.uidai.capture.utils.extension.crop
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -34,12 +31,9 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
-import app.gov.uidai.capture.utils.extension.crop
-import app.gov.uidai.capture.utils.extension.rotate
-import app.gov.uidai.capture.utils.extension.toBitmap
-import kotlinx.coroutines.launch
 
 class AutoCaptureImageProcessor @AssistedInject constructor(
     segmentationFactory: SegmentationFactory,
@@ -95,8 +89,7 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
         blurCheckFactory.createWithDebugCallback { bitmap, callId, label ->
             coroutineScope.launch {
                 try {
-                    val uri = saveBitmap(bitmap, "S2_DN_Call${callId}_$label")
-                    Log.i(TAG, "STAGE2_DEBUG [DenseNet call=$callId] INTERNAL_CROP $label saved=$uri")
+                    saveBitmap(bitmap, "S2_DN_Call${callId}_$label")
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to save Stage2 debug crop", e)
                 }
@@ -125,7 +118,7 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
         val primaryConfidence: Float get() = results.firstOrNull()?.confidence ?: 0f
     }
 
-    /** One line per configured check, e.g. "DensenetBlurMethod=0.94(passed=true), LaplacianBlurMethod=310.2(passed=true)" -- for logging only. */
+    /** One line per configured check, e.g. "DensenetBlurMethod=0.94(passed=true)" -- used in the reject warning. */
     private fun Stage2BlurResult.describe(): String =
         stage2BlurChecks.indices.joinToString(", ") { i ->
             "${stage2BlurChecks[i]::class.simpleName}=${results[i].confidence}(passed=${results[i].passed})"
@@ -142,11 +135,10 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
 
     private val isSegmentationEnabled = false
     private val flagSaveBitmap = true
+
     @SuppressLint("DefaultLocale")
     override suspend fun processStage2(candidateBatch: List<CameraFrame>) {
         val processingId = candidateBatch.first().processingId
-        val stage2Start = SystemClock.uptimeMillis()
-        Log.d(TAG, "Processing Stage 2 for batch #$processingId")
 
         try {
             listener.onStage2ProcessingStageUpdate(ProcessingStage.BLUR)
@@ -184,7 +176,6 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
 
             imageDataProviders.forEachIndexed { i, dataProvider ->
                 val conf = blurResults[i].primaryConfidence
-                Log.i(TAG, "STAGE2_DEBUG [$i] RANK_INPUT confidence=$conf passed=${blurResults[i].allPassed}")
                 saveBitmap(dataProvider.getAsUprightBitmap(), "S2_${i}_1_RankInput_conf${conf}")
             }
 
@@ -214,7 +205,6 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
                 .maxBy { blurResults[it].primaryConfidence }
             val bestFrame = candidateBatch[winnerIndex]
             val winnerBlurScore = blurResults[winnerIndex].primaryConfidence
-            Log.i(TAG, "STAGE2_DEBUG WINNER=candidate $winnerIndex of ${blurResults.size} conf=$winnerBlurScore")
 
             val cutoutRect = provider.getCutoutRectInImageCoordinates(
                 Size(bestFrame.width, bestFrame.height),
@@ -259,7 +249,6 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
                     bestFrame.rotationDegrees
                 )
 
-                Log.i(TAG, "STAGE2_DEBUG [$winnerIndex] SEG_INPUT")
                 saveBitmap(segmentationProvider.getAsUprightBitmap(), "S2_${winnerIndex}_2_SegInput")
 
                 val segmentationResult = segmentationCheck.run(segmentationProvider)
@@ -267,8 +256,6 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
                 if (preferenceStore.get(ProcessingSettings.SAVE_SEGMENTATION_INPUT)) {
                     saveBitmap(segmentationProvider.getAsUprightBitmap(), "SegInput")
                 }
-
-                Log.d(TAG, "Segmentation Result: $segmentationResult")
 
                 when (segmentationResult) {
                     is ProcessingResult.Failed -> {
@@ -295,7 +282,6 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
                             }
                         }
 
-                        Log.i(TAG, "STAGE2_DEBUG [$winnerIndex] SEG_OUTPUT")
                         saveBitmap(finalBitmap, "S2_${winnerIndex}_3_SegOutput")
 
                         SegmentedFrame(
@@ -308,7 +294,6 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
                     }
                 }
             } else {
-                Log.i(TAG, "STAGE2_DEBUG [$winnerIndex] segmentation skipped, using cutout crop")
                 SegmentedFrame(
                     processingId = processingId,
                     finalBitmap = croppedBitmap,
@@ -317,7 +302,6 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
                 )
             }
 
-            Log.i(TAG, "STAGE2_DEBUG [$winnerIndex] SEGMENTED_FRAME finalBitmap=${segmentedFrame.finalBitmap.width}x${segmentedFrame.finalBitmap.height}")
             saveBitmap(segmentedFrame.finalBitmap, "S2_${winnerIndex}_SF_finalBitmap")
 
             // ----------------------------------------------------------------------
@@ -341,9 +325,6 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
                     glareScore = finalGlareResult.confidence
                 )
             )
-
-            stopCaptureTimer()
-            Log.i(TAG, "STAGE2_TIME total=${SystemClock.uptimeMillis() - stage2Start}ms")
 
             listener.onStage2Result(passed = true, listOf())
 
@@ -391,7 +372,6 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
     override fun close() {
         super.close()
         blurExecutor.shutdown()
-        Log.i(TAG, "close()")
     }
 
     suspend fun saveBitmap(bitmap: Bitmap, name: String) {
