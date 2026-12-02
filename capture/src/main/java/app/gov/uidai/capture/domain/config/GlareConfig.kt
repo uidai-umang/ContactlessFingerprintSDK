@@ -26,7 +26,7 @@ object GlareSettings : PreferenceGroup {
         key = "glare.binary_threshold",
         displayName = "Binary Threshold",
         type = PreferenceType.INT,
-        defaultValue = 200
+        defaultValue = 240
     )
     val VARIANCE_MIN = PreferenceParam(
         key = "glare.variance_min",
