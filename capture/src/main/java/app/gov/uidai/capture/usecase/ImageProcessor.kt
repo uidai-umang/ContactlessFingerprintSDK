@@ -358,6 +358,7 @@ abstract class ImageProcessor(
                                 dx * dx + dy * dy
                             }
                         fingerDistanceTracker.record(picked?.let { distances[it] })
+                        fingerRunner.runYolo(frame, picked?.let { boxes[it] }, isCaptured.get())
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
