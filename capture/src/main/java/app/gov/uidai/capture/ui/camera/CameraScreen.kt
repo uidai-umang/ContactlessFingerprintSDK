@@ -284,7 +284,7 @@ fun CameraScreen(
 
     fun finish(result: CaptureResult) = onFinish(result)
 
-    fun restartCapture() {
+    fun startProcessor() {
         imageProcessor?.close()
         val newProcessor = imageProcessorFactory.create(
             coroutineScope = coroutineScope,
@@ -295,6 +295,10 @@ fun CameraScreen(
         newProcessor.setFingerForDistance(currentFingerType)
         imageProcessor = newProcessor
         cameraController.setOnImageAvailableListener(newProcessor)
+    }
+
+    fun restartCapture() {
+        startProcessor()
         cameraController.retakeCapture()
     }
 
@@ -362,21 +366,14 @@ fun CameraScreen(
                             cameraController.setUIInfoProvider(uiInfoProvider)
                             cameraController.initializeCamera()
                             viewModel.startSessionTimer()
-                            val newProcessor = imageProcessorFactory.create(
-                                coroutineScope = coroutineScope,
-                                provider = imageProcessorProvider,
-                                controller = imageProcessorController,
-                                listener = imageProcessorListener
-                            )
-                            newProcessor.setFingerForDistance(currentFingerType)
-                            imageProcessor = newProcessor
-                            cameraController.setOnImageAvailableListener(newProcessor)
+                            startProcessor()
                         },
                         onSurfaceDestroyed = {
                             viewModel.close()
                             cameraController.setOnImageAvailableListener(null)
                             cameraController.closeCamera()
                             imageProcessor?.close()
+                            imageProcessor = null
                         },
                         onSizeChanged = { size -> viewFinderSize = size },
                         onTapToFocus = { tapOffset, previewViewSize ->
