@@ -173,12 +173,17 @@ abstract class ImageProcessor(
         )
     }
 
-    private val latestRawFrame0 = AtomicReference<CameraFrame?>()
-    private val latestRawFrame1 = AtomicReference<CameraFrame?>()
-    private val latestRawFrame2 = AtomicReference<CameraFrame?>()
-    private val latestRawFrame3 = AtomicReference<CameraFrame?>()
-    private val latestRawFrame4 = AtomicReference<CameraFrame?>()
-    private val latestRawFrame5 = AtomicReference<CameraFrame?>()
+    // Latest frame per loop. Each loop takes the newest frame and ignores the ones it missed.
+    private val latestRawFrame0 = AtomicReference<CameraFrame?>() // Stage 1 (glare, brightness, gate)
+    private val latestRawFrame1 = AtomicReference<CameraFrame?>() // Accumulator (frames for Stage 2)
+    private val latestRawFrame2 = AtomicReference<CameraFrame?>() // Blur check
+    private val latestRawFrame3 = AtomicReference<CameraFrame?>() // HSV finger check
+    private val latestRawFrame4 = AtomicReference<CameraFrame?>() // Mediapipe finger check
+    private val latestRawFrame5 = AtomicReference<CameraFrame?>() // YOLO distance + finger check
+    private val frameSlots = listOf(
+        latestRawFrame0, latestRawFrame1, latestRawFrame2,
+        latestRawFrame3, latestRawFrame4, latestRawFrame5
+    )
     protected var fingerYoloAnalyzer: FingerYoloAnalyzer? = null
     private var yoloJob: Job? = null
     private val capturedFrameBuffer = Collections.synchronizedList(mutableListOf<CameraFrame>())
@@ -187,9 +192,6 @@ abstract class ImageProcessor(
     private val processingCounter = AtomicLong(0)
     private val finalBuffer = Collections.synchronizedList(mutableListOf<SegmentedFrame>())
     private val isCollectingImage = AtomicBoolean(false)
-    private val isStage1Processing = AtomicBoolean(false)
-    private val isMediapipeProcessing = AtomicBoolean(false)
-    private val isAccumulatingFrames = AtomicBoolean(false)
     private val isStage2Processing = AtomicBoolean(false)
     private val isCaptured = AtomicBoolean(false)
     protected val isStage1Passed = AtomicBoolean(false)
@@ -246,128 +248,26 @@ abstract class ImageProcessor(
     private var stage2Job: Job? = null
 
     private fun startProcessingLoop() {
-        stage1Job = coroutineScope.launch(stage1LoopsDispatcher) {
-            while (true) {
-                val frame = latestRawFrame0.getAndSet(null)
-                val startTime = System.currentTimeMillis()
-                if (frame != null && !isCaptured.get() && isStage1Processing.compareAndSet(
-                        false,
-                        true
-                    )
-                ) {
-                    try {
-                        ensureActive()
-                        processStage1(frame)
-                    } finally {
-                        isStage1Processing.set(false)
-                    }
-                }
-                delay(max(1, 33 - (System.currentTimeMillis() - startTime)))
-            }
-        }
+        stage1Job = pollLoop(latestRawFrame0) { processStage1(it) }
 
         // HSV -- fast, primary, ticks every frame.
-        fingerCheckJob = coroutineScope.launch(stage1LoopsDispatcher) {
-            while (true) {
-                val frame = latestRawFrame3.getAndSet(null)
-                val startTime = System.currentTimeMillis()
-                if (frame != null) fingerRunner.runHsv(frame, isCaptured.get())
-                delay(max(1, 33 - (System.currentTimeMillis() - startTime)))
+        fingerCheckJob = pollLoop(latestRawFrame3) { fingerRunner.runHsv(it, isCaptured.get()) }
+
+        // Mediapipe -- independent, slower. Only surfaces when it passes,
+        // or when it fails and no other finger check holds a pass -- see FingerCheckRunner.
+        mediapipeCheckJob = pollLoop(latestRawFrame4) { fingerRunner.runMediapipe(it, isCaptured.get()) }
+
+        blurCheckJob = pollLoop(latestRawFrame2) { blurRunner.run(it) }
+
+        accumulatorJob = pollLoop(latestRawFrame1) {
+            if (isReadyForAccumulation) {
+                listener.onStartAccumulation()
+                accumulateFrameForStage2(it)
             }
         }
 
-        // Mediapipe -- independent, slower, own cadence. Only ever surfaces
-        // when it PASSES, or when it fails and HSV agrees -- see FingerCheckRunner.
-        mediapipeCheckJob = coroutineScope.launch(stage1LoopsDispatcher) {
-            while (true) {
-                val frame = latestRawFrame4.getAndSet(null)
-                val startTime = System.currentTimeMillis()
-                if (frame != null && !isCaptured.get() && isMediapipeProcessing.compareAndSet(
-                        false,
-                        true
-                    )
-                ) {
-                    try {
-                        fingerRunner.runMediapipe(frame, isCaptured.get())
-                    } finally {
-                        isMediapipeProcessing.set(false)
-                    }
-                }
-                delay(max(1, 33 - (System.currentTimeMillis() - startTime)))
-            }
-        }
-
-        blurCheckJob = coroutineScope.launch(stage1LoopsDispatcher) {
-            while (true) {
-                val frame = latestRawFrame2.getAndSet(null)
-                val startTime = System.currentTimeMillis()
-                if (frame != null && !isCaptured.get()) {
-                    blurRunner.run(frame)
-                }
-                delay(max(1, 33 - (System.currentTimeMillis() - startTime)))
-            }
-        }
-
-        accumulatorJob = coroutineScope.launch(stage1LoopsDispatcher) {
-            while (true) {
-                val frame = latestRawFrame1.getAndSet(null)
-                val startTime = System.currentTimeMillis()
-                if (frame != null && !isCaptured.get() && isReadyForAccumulation &&
-                    isAccumulatingFrames.compareAndSet(false, true)
-                ) {
-                    try {
-                        listener.onStartAccumulation()
-                        accumulateFrameForStage2(frame)
-                    } finally {
-                        isAccumulatingFrames.set(false)
-                    }
-                }
-                delay(max(1, 33 - (System.currentTimeMillis() - startTime)))
-            }
-        }
-
-        yoloJob = coroutineScope.launch(stage1LoopsDispatcher) {
-            while (true) {
-                val frame = latestRawFrame5.getAndSet(null)
-                val analyzer = fingerYoloAnalyzer
-                if (frame != null && analyzer != null && !isCaptured.get()) {
-                    try {
-                        val boxes = analyzer.detect(frame)
-                        val swapped = frame.rotationDegrees == 90 || frame.rotationDegrees == 270
-                        val upright = if (swapped) Size(frame.height, frame.width) else Size(
-                            frame.width,
-                            frame.height
-                        )
-                        val distances = boxes.map {
-                            controller.getYoloFingerDistanceMM(
-                                it,
-                                upright,
-                                frame.rotationDegrees
-                            ) * fingerWidthFactor
-                        }
-
-                        // Box nearest the frame centre; ignore boxes covering most of the frame.
-                        val cx = upright.width / 2f
-                        val cy = upright.height / 2f
-                        val maxArea = 0.6f * upright.width * upright.height
-                        val picked = boxes.indices
-                            .filter { boxes[it].width() * boxes[it].height() < maxArea }
-                            .minByOrNull {
-                                val dx = boxes[it].centerX() - cx
-                                val dy = boxes[it].centerY() - cy
-                                dx * dx + dy * dy
-                            }
-                        fingerDistanceTracker.record(picked?.let { distances[it] })
-                        fingerRunner.runYolo(frame, picked?.let { boxes[it] }, isCaptured.get())
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w(TAG, "YOLO distance check failed", e)
-                    }
-                }
-                delay(100)
-            }
-        }
+        // YOLO -- distance check + third finger check.
+        yoloJob = pollLoop(latestRawFrame5, everyMs = 400) { runYolo(it) }
 
         // stage2Job stays on Dispatchers.Default -- event-driven
         // (collectLatest), not a busy-polling loop like the ones above.
@@ -582,18 +482,55 @@ abstract class ImageProcessor(
                         rotationDegrees = provider.totalRotation,
                         yRowStride = it.planes[0].rowStride
                     )
-                    latestRawFrame5.set(cameraFrame)
-                    latestRawFrame4.set(cameraFrame)
-                    latestRawFrame3.set(cameraFrame)
-                    latestRawFrame2.set(cameraFrame)
-                    latestRawFrame1.set(cameraFrame)
-                    latestRawFrame0.set(cameraFrame)
+                    frameSlots.forEach { it.set(cameraFrame) }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to acquire image: ${e.message}")
             } finally {
                 isCollectingImage.set(false)
             }
+        }
+    }
+
+    private suspend fun runYolo(frame: CameraFrame) {
+        val analyzer = fingerYoloAnalyzer ?: return
+        try {
+            val boxes = analyzer.detect(frame)
+            val swapped = frame.rotationDegrees == 90 || frame.rotationDegrees == 270
+            val upright = if (swapped) Size(frame.height, frame.width) else Size(frame.width, frame.height)
+            val distances = boxes.map {
+                controller.getYoloFingerDistanceMM(it, upright, frame.rotationDegrees) * fingerWidthFactor
+            }
+
+            // Box nearest the frame centre; ignore boxes covering most of the frame.
+            val cx = upright.width / 2f
+            val cy = upright.height / 2f
+            val maxArea = 0.6f * upright.width * upright.height
+            val picked = boxes.indices
+                .filter { boxes[it].width() * boxes[it].height() < maxArea }
+                .minByOrNull {
+                    val dx = boxes[it].centerX() - cx
+                    val dy = boxes[it].centerY() - cy
+                    dx * dx + dy * dy
+                }
+            fingerDistanceTracker.record(picked?.let { distances[it] })
+            fingerRunner.runYolo(frame, picked?.let { boxes[it] }, isCaptured.get())
+        } catch (e: Exception) {
+            Log.w(TAG, "YOLO distance check failed", e)
+        }
+    }
+
+    /** Takes the newest frame from [slot] and runs [block] on it, at most once every [everyMs]. */
+    private fun pollLoop(
+        slot: AtomicReference<CameraFrame?>,
+        everyMs: Long = 33,
+        block: suspend (CameraFrame) -> Unit
+    ): Job = coroutineScope.launch(stage1LoopsDispatcher) {
+        while (true) {
+            val startTime = System.currentTimeMillis()
+            val frame = slot.getAndSet(null)
+            if (frame != null && !isCaptured.get()) block(frame)
+            delay(max(1, everyMs - (System.currentTimeMillis() - startTime)))
         }
     }
 
@@ -606,12 +543,7 @@ abstract class ImageProcessor(
 
     open fun reset() {
         isCaptured.set(true)
-        latestRawFrame0.get()?.clearCroppedCache(); latestRawFrame0.set(null)
-        latestRawFrame1.get()?.clearCroppedCache(); latestRawFrame1.set(null)
-        latestRawFrame2.get()?.clearCroppedCache(); latestRawFrame2.set(null)
-        latestRawFrame3.get()?.clearCroppedCache(); latestRawFrame3.set(null)
-        latestRawFrame4.get()?.clearCroppedCache(); latestRawFrame4.set(null)
-        latestRawFrame5.get()?.clearCroppedCache(); latestRawFrame5.set(null)
+        frameSlots.forEach { it.getAndSet(null)?.clearCroppedCache() }
         synchronized(finalBuffer) { finalBuffer.clear() }
         synchronized(capturedFrameBuffer) { capturedFrameBuffer.clear() }
         _capturedFrameFlow.update { null }
@@ -629,12 +561,7 @@ abstract class ImageProcessor(
         stage1Job?.cancel(); fingerCheckJob?.cancel(); mediapipeCheckJob?.cancel(); blurCheckJob?.cancel()
         accumulatorJob?.cancel(); stage2Job?.cancel(); yoloJob?.cancel()
         stage1LoopsDispatcher.close()
-        latestRawFrame0.get()?.clearCroppedCache()
-        latestRawFrame1.get()?.clearCroppedCache()
-        latestRawFrame2.get()?.clearCroppedCache()
-        latestRawFrame3.get()?.clearCroppedCache()
-        latestRawFrame4.get()?.clearCroppedCache()
-        latestRawFrame5.get()?.clearCroppedCache()
+        frameSlots.forEach { it.get()?.clearCroppedCache() }
         synchronized(capturedFrameBuffer) { capturedFrameBuffer.forEach { it.clearCroppedCache() } }
         bestStage1Frame.get()?.frame?.clearCroppedCache()
     }
