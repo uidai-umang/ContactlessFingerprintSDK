@@ -7,20 +7,18 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.util.Log
 import android.util.Size
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
+import app.gov.uidai.capture.utils.logExecutionTime
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.framework.image.ByteBufferExtractor
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.imagesegmenter.ImageSegmenter
-import app.gov.uidai.capture.utils.logExecutionTime
 import java.nio.ByteBuffer
 import kotlin.math.max
 import kotlin.math.min
-import androidx.core.graphics.createBitmap
-import com.google.mediapipe.tasks.vision.imagesegmenter.ImageSegmenterResult
-import java.nio.ByteOrder
 
 class MediapipeSegmenter(
     val context: Context,
@@ -141,7 +139,7 @@ class MediapipeSegmenter(
             )
         }
 
-        box?.let{
+        box?.let {
             val boxInScaledBitmap = RectF(
                 (it.left + scaledCutoutRect.left).toFloat(),
                 (it.top + scaledCutoutRect.top).toFloat(),
