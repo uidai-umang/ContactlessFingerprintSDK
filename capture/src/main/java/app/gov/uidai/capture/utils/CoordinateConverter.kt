@@ -118,6 +118,23 @@ fun getCutoutRectInImageCoordinates(
     return finalRect
 }
 
+/**
+ * Pinhole (similar triangles) distance in mm:
+ * scale * focal * realWidth * imageWidth / (perceivedWidth * sensorWidth).
+ * Every distance estimate in the app goes through this.
+ */
+fun pinholeDistanceMM(
+    perceivedWidthPx: Float,
+    imageWidthPx: Float,
+    sensorWidthMM: Float,
+    focalLengthMM: Float,
+    realWidthMM: Float,
+    scale: Float
+): Float {
+    if (perceivedWidthPx <= 0f || sensorWidthMM <= 0f) return 0f
+    return scale * (focalLengthMM * realWidthMM * imageWidthPx) / (perceivedWidthPx * sensorWidthMM)
+}
+
 fun calculateFingerDistance(
     fingerRect: RectF,
     imageSize: Size,
@@ -138,8 +155,14 @@ fun calculateFingerDistance(
     // The core similar triangles formula:
     // Distance = (FocalLength * RealObjectWidth * ImageWidth) / (PerceivedObjectWidth * SensorWidth)
     // All units must be consistent (e.g., mm and pixels).
-    val distanceM = 2 * (focalLengthMM * averageFingerWidthMM * imageWidthPixels) /
-            (perceivedWidthPixels * sensorWidthMM) / 1000
+    val distanceM = pinholeDistanceMM(
+        perceivedWidthPx = fingerRect.height(),
+        imageWidthPx = imageSize.width.toFloat(),
+        sensorWidthMM = sensorPhysicalSize.width,
+        focalLengthMM = focalLengthMM,
+        realWidthMM = averageFingerWidthMM,
+        scale = 2f
+    ) / 1000
 
     Log.d(TAG, "FINGER DISTANCE -- ${distanceM}m")
 

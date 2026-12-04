@@ -42,6 +42,7 @@ import app.gov.uidai.capture.utils.extension.getFPSRange
 import dagger.hilt.android.qualifiers.ApplicationContext
 import app.gov.uidai.capture.R
 import app.gov.uidai.capture.ui.camera.focus.ContinuousAF
+import app.gov.uidai.capture.utils.pinholeDistanceMM
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
@@ -711,23 +712,19 @@ class CameraController @Inject constructor(
         rotationDegrees: Int
     ): Float {
         val axesSwapped = rotationDegrees == 90 || rotationDegrees == 270
-        val sensorPhysical = getSensorPhysicalSize()
-        val sensorWidthMMForUprightWidthAxis =
-            if (axesSwapped) sensorPhysical.height else sensorPhysical.width
-
-        val perceivedWidthPixels = handBoxUpright.width()
-        val imageWidthPixels = uprightImageSize.width.toFloat()
-        if (perceivedWidthPixels <= 0) return 0f
-
-        // Similar-triangles pinhole model, same formula used everywhere
-        // else in this file: Distance = (Focal * RealWidth * ImageWidth) /
-        // (PerceivedWidth * SensorWidth). averageHandWidthMM (85mm
-        // default, tunable via CameraSettings.AVERAGE_HAND_WIDTH_MM) is
-        // the width across 4 flat fingers, matching handBoxUpright's
-        // meaning (union of all detected finger boxes).
-        return 2 * (getFocalLengthInMM() * averageHandWidthMM * imageWidthPixels) /
-                (perceivedWidthPixels * sensorWidthMMForUprightWidthAxis)
+        val physical = getSensorPhysicalSize()
+        // averageHandWidthMM = width across 4 flat fingers, matching handBoxUpright
+        // (union of all detected finger boxes).
+        return pinholeDistanceMM(
+            perceivedWidthPx = handBoxUpright.width(),
+            imageWidthPx = uprightImageSize.width.toFloat(),
+            sensorWidthMM = if (axesSwapped) physical.height else physical.width,
+            focalLengthMM = getFocalLengthInMM(),
+            realWidthMM = averageHandWidthMM,
+            scale = 2f
+        )
     }
+
 
     fun setSlapTorchOn(on: Boolean) {
         slapTorchOverride = on
@@ -736,22 +733,34 @@ class CameraController @Inject constructor(
         }
     }
 
-    fun getFingerDistanceMM(fingerBoxUpright: RectF, uprightImageSize: Size, rotationDegrees: Int): Float {
+    // Slap: fingers point sideways, so the box HEIGHT spans the finger's physical width.
+    fun getFingerDistanceMM(fingerBoxUpright: RectF, uprightImageSize: Size, rotationDegrees: Int): Float =
+        pinholeDistanceMM(
+            perceivedWidthPx = fingerBoxUpright.height(),
+            imageWidthPx = uprightImageSize.width.toFloat(),
+            sensorWidthMM = coveredSensorWidthMM(uprightImageSize, rotationDegrees),
+            focalLengthMM = getFocalLengthInMM(),
+            realWidthMM = slapAverageFingerWidthMM,
+            scale = slapDistanceScale
+        )
+
+
+    // Single: a finger box is elongated, so its SHORT side is the finger's physical width.
+    fun getSingleYoloDistanceMM(fingerBoxUpright: RectF, uprightImageSize: Size, rotationDegrees: Int): Float =
+        pinholeDistanceMM(
+            perceivedWidthPx = minOf(fingerBoxUpright.width(), fingerBoxUpright.height()),
+            imageWidthPx = uprightImageSize.width.toFloat(),
+            sensorWidthMM = coveredSensorWidthMM(uprightImageSize, rotationDegrees),
+            focalLengthMM = getFocalLengthInMM(),
+            realWidthMM = averageFingerWidthMM,
+            scale = slapDistanceScale
+        )
+
+    /** Covered sensor width (mm) along the upright frame's width axis -- see [coveredSensorSizeMM]. */
+    private fun coveredSensorWidthMM(uprightImageSize: Size, rotationDegrees: Int): Float {
         val axesSwapped = rotationDegrees == 90 || rotationDegrees == 270
-        val sensorWidthMMForUprightWidthAxis =
-            coveredSensorSizeMM(uprightImageSize, axesSwapped).let { covered ->
-                if (axesSwapped) covered.height else covered.width
-            }
-
-        // YOLO finger boxes in the upright frame: the box HEIGHT spans the
-        // finger's physical width (fingers point sideways in slap).
-        val perceivedWidthPixels = fingerBoxUpright.height()
-        val imageWidthPixels = uprightImageSize.width.toFloat()
-        if (perceivedWidthPixels <= 0 || sensorWidthMMForUprightWidthAxis <= 0f) return 0f
-
-        return slapDistanceScale *
-                (getFocalLengthInMM() * slapAverageFingerWidthMM * imageWidthPixels) /
-                (perceivedWidthPixels * sensorWidthMMForUprightWidthAxis)
+        val covered = coveredSensorSizeMM(uprightImageSize, axesSwapped)
+        return if (axesSwapped) covered.height else covered.width
     }
 
     /**
@@ -776,19 +785,6 @@ class CameraController @Inject constructor(
             // Narrower (or equal) output: full height, width cropped.
             SizeF(physical.width * (frameAspect / activeAspect), physical.height)
         }
-    }
-
-    fun getSingleYoloDistanceMM(fingerBoxUpright: RectF, uprightImageSize: Size, rotationDegrees: Int): Float {
-        val axesSwapped = rotationDegrees == 90 || rotationDegrees == 270
-        // Same crop-aware sensor width as the slap formula: on 16:9 output from a
-        // 4:3 sensor the frame covers only part of the sensor's short side.
-        val sensorWidthMMForUprightWidthAxis =
-            coveredSensorSizeMM(uprightImageSize, axesSwapped).let { if (axesSwapped) it.height else it.width }
-        // A finger box is elongated, so its SHORT side is the finger's physical width.
-        val perceivedWidthPixels = minOf(fingerBoxUpright.width(), fingerBoxUpright.height())
-        if (perceivedWidthPixels <= 0 || sensorWidthMMForUprightWidthAxis <= 0f) return 0f
-        return slapDistanceScale * (getFocalLengthInMM() * averageFingerWidthMM * uprightImageSize.width.toFloat()) /
-                (perceivedWidthPixels * sensorWidthMMForUprightWidthAxis)
     }
 
 
