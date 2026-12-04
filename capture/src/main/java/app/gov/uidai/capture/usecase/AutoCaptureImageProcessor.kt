@@ -134,7 +134,7 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
         get() = isStage1Passed.get() && provider.isFocusLockedForCapture
 
     private val isSegmentationEnabled = false
-    private val flagSaveBitmap = true
+    private val flagSaveBitmap = false
 
     @SuppressLint("DefaultLocale")
     override suspend fun processStage2(candidateBatch: List<CameraFrame>) {
