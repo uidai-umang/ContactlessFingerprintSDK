@@ -98,29 +98,33 @@ abstract class ImageProcessor(
         )
     }
 
-    protected val blurCheck by lazy { blurCheckFactory.create() }
-    private val laplacianBlurCheck by lazy {
-        LaplacianBlurMethod(minVariance = preferenceStore.get(LaplacianBlurSettings.MIN_VARIANCE))
-    }
-    protected val segmentationCheck by lazy { segmentationFactory.create() }
+    // ---------- Types ----------
 
     protected data class CaptureStrategyConfig(
         val useRollingConfidence: Boolean,
         val accumulationDelayMs: Long
     )
 
-    private fun resolveLiveBlur(): ImageProcessingMethod<Unit> =
-        when (preferenceStore.get(LiveCheckSettings.LIVE_BLUR_MODEL)) {
-            LiveBlurMethodType.Densenet, LiveBlurMethodType.NewDensenet -> blurCheck
-            LiveBlurMethodType.Laplacian -> laplacianBlurCheck
-        }
+    private data class BestFrameCandidate(val frame: CameraFrame, val stage1BlurConfidence: Float)
 
-    private fun resolveLiveFinger(): ImageProcessingMethod<FingerResultData> =
-        fingerCheckFactory.create(
-            getCutoutRect = provider::getCutoutRectInImageCoordinates,
-            getPreviewSize = provider::previewSize,
-            methodOverride = preferenceStore.get(LiveCheckSettings.LIVE_FINGER_MODEL)
-        )
+    private data class Stage1Verdict(
+        val passed: Boolean,
+        val warnings: List<Warning>,
+        val passedStages: List<ProcessingStage>
+    )
+
+    // ---------- Abstract ----------
+
+    abstract val DELAY_IN_ACCUMULATION_OF_FRAMES: Long
+    abstract val isReadyForAccumulation: Boolean
+
+    // ---------- Checks ----------
+
+    protected val blurCheck by lazy { blurCheckFactory.create() }
+    private val laplacianBlurCheck by lazy {
+        LaplacianBlurMethod(minVariance = preferenceStore.get(LaplacianBlurSettings.MIN_VARIANCE))
+    }
+    protected val segmentationCheck by lazy { segmentationFactory.create() }
 
     protected val strategyConfig: CaptureStrategyConfig by lazy {
         when (preferenceStore.get(ProcessingSettings.CAPTURE_STRATEGY)) {
@@ -147,6 +151,9 @@ abstract class ImageProcessor(
             BRIGHTNESS_CHECK to brightnessCheckMethod
         )
     }
+
+    // ---------- Runners ----------
+
     private val glareRunner by lazy { GlareCheckRunner(glareCheck) }
     private val brightnessRunner by lazy { BrightnessCheckRunner(brightnessCheckMethod) }
     private val blurRunner: BlurCheckRunner by lazy {
@@ -171,6 +178,22 @@ abstract class ImageProcessor(
         )
     }
 
+    // ---------- Distance (YOLO) ----------
+
+    protected var fingerYoloAnalyzer: FingerYoloAnalyzer? = null
+
+    private val fingerDistanceTracker by lazy {
+        FingerDistanceTracker(
+            targetMM = preferenceStore.get(CameraSettings.MANUAL_FOCUS_DISTANCE) * 1000f * YOLO_TARGET_SCALE,
+            toleranceMM = YOLO_DISTANCE_TOLERANCE_MM
+        )
+    }
+
+    @Volatile
+    private var fingerWidthFactor = 1.0f
+
+    // ---------- Frame slots ----------
+
     // Latest frame per loop. Each loop takes the newest frame and ignores the ones it missed.
     private val latestRawFrame0 =
         AtomicReference<CameraFrame?>() // Stage 1 (glare, brightness, gate)
@@ -184,34 +207,22 @@ abstract class ImageProcessor(
         latestRawFrame0, latestRawFrame1, latestRawFrame2,
         latestRawFrame3, latestRawFrame4, latestRawFrame5
     )
-    protected var fingerYoloAnalyzer: FingerYoloAnalyzer? = null
-    private var yoloJob: Job? = null
+
+    // ---------- Capture state ----------
+
     private val capturedFrameBuffer = Collections.synchronizedList(mutableListOf<CameraFrame>())
     private val _capturedFrameFlow = MutableStateFlow<List<CameraFrame>?>(null)
     private val capturedFrameFlow = _capturedFrameFlow.asStateFlow()
-    private val processingCounter = AtomicLong(0)
     private val finalBuffer = Collections.synchronizedList(mutableListOf<SegmentedFrame>())
+    private val bestStage1Frame = AtomicReference<BestFrameCandidate?>(null)
+    private val stage1PassedTime = AtomicReference<Long?>(null)
+    private val processingCounter = AtomicLong(0)
     private val isCollectingImage = AtomicBoolean(false)
     private val isStage2Processing = AtomicBoolean(false)
     private val isCaptured = AtomicBoolean(false)
     protected val isStage1Passed = AtomicBoolean(false)
 
-    private data class BestFrameCandidate(val frame: CameraFrame, val stage1BlurConfidence: Float)
-
-    private val bestStage1Frame = AtomicReference<BestFrameCandidate?>(null)
-
-    private fun onBlurResult(frame: CameraFrame, confidence: Float, passed: Boolean) {
-        if (fingerRunner.passed) {
-            val current = bestStage1Frame.get()
-            if (current == null || confidence > current.stage1BlurConfidence) {
-                bestStage1Frame.set(BestFrameCandidate(frame, confidence))
-            }
-        }
-    }
-
-    private val stage1PassedTime = AtomicReference<Long?>(null)
-    abstract val DELAY_IN_ACCUMULATION_OF_FRAMES: Long
-    abstract val isReadyForAccumulation: Boolean
+    // ---------- Loops ----------
 
     // Dedicated pool for the continuously-running loops below,
     // isolated from Dispatchers.Default's shared, CPU-core-sized pool.
@@ -219,15 +230,20 @@ abstract class ImageProcessor(
         Thread(r, "Stage1LoopThread").apply { priority = Thread.NORM_PRIORITY }
     }.asCoroutineDispatcher()
 
-    private val fingerDistanceTracker by lazy {
-        FingerDistanceTracker(
-            targetMM = preferenceStore.get(CameraSettings.MANUAL_FOCUS_DISTANCE) * 1000f * YOLO_TARGET_SCALE,
-            toleranceMM = YOLO_DISTANCE_TOLERANCE_MM
-        )
+    private var stage1Job: Job? = null
+    private var fingerCheckJob: Job? = null
+    private var mediapipeCheckJob: Job? = null
+    private var blurCheckJob: Job? = null
+    private var accumulatorJob: Job? = null
+    private var yoloJob: Job? = null
+    private var stage2Job: Job? = null
+
+    // Kept below every property: init starts the loops, which read them.
+    init {
+        startProcessingLoop()
     }
 
-    @Volatile
-    private var fingerWidthFactor = 1.0f
+    // ---------- Public API ----------
 
     /** Call before each single-finger capture with the position name, e.g. "LEFT_THUMB". */
     fun setFingerForDistance(position: String) {
@@ -236,16 +252,68 @@ abstract class ImageProcessor(
         fingerDistanceTracker.reset()
     }
 
-    init {
-        startProcessingLoop()
+    fun getFinalFrame(): SegmentedFrame = synchronized(finalBuffer) { finalBuffer.first() }
+
+    internal fun addToFinalBuffer(image: SegmentedFrame) =
+        synchronized(finalBuffer) { finalBuffer.add(image) }
+
+    abstract fun unlockAccumulator()
+
+    abstract suspend fun processStage2(candidateBatch: List<CameraFrame>)
+
+    open fun reset() {
+        isCaptured.set(true)
+        frameSlots.forEach { it.getAndSet(null)?.clearCroppedCache() }
+        synchronized(finalBuffer) { finalBuffer.clear() }
+        synchronized(capturedFrameBuffer) { capturedFrameBuffer.clear() }
+        _capturedFrameFlow.update { null }
+        isStage1Passed.set(false)
+        stage1PassedTime.set(null)
+        bestStage1Frame.set(null)
+        blurRunner.reset()
+        fingerRunner.reset()
+        glareRunner.reset()
+        brightnessRunner.reset()
+        isCaptured.set(false)
     }
 
-    private var stage1Job: Job? = null
-    private var fingerCheckJob: Job? = null
-    private var mediapipeCheckJob: Job? = null
-    private var blurCheckJob: Job? = null
-    private var accumulatorJob: Job? = null
-    private var stage2Job: Job? = null
+    open fun close() {
+        stage1Job?.cancel(); fingerCheckJob?.cancel(); mediapipeCheckJob?.cancel(); blurCheckJob?.cancel()
+        accumulatorJob?.cancel(); stage2Job?.cancel(); yoloJob?.cancel()
+        stage1LoopsDispatcher.close()
+        frameSlots.forEach { it.get()?.clearCroppedCache() }
+        synchronized(capturedFrameBuffer) { capturedFrameBuffer.forEach { it.clearCroppedCache() } }
+        bestStage1Frame.get()?.frame?.clearCroppedCache()
+    }
+
+    // ---------- Camera input ----------
+
+    override fun onImageAvailable(reader: ImageReader) {
+        if (isCollectingImage.compareAndSet(false, true)) {
+            try {
+                val image = reader.acquireLatestImage() ?: return
+                val processingId = processingCounter.incrementAndGet()
+                image.use {
+                    val cameraFrame = CameraFrame(
+                        processingId = processingId,
+                        byteArray = it.toByteArray(),
+                        width = it.width,
+                        height = it.height,
+                        timestamp = System.currentTimeMillis(),
+                        rotationDegrees = provider.totalRotation,
+                        yRowStride = it.planes[0].rowStride
+                    )
+                    frameSlots.forEach { it.set(cameraFrame) }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to acquire image: ${e.message}")
+            } finally {
+                isCollectingImage.set(false)
+            }
+        }
+    }
+
+    // ---------- Loop setup ----------
 
     private fun startProcessingLoop() {
         stage1Job = pollLoop(latestRawFrame0) { processStage1(it) }
@@ -289,6 +357,22 @@ abstract class ImageProcessor(
         }
     }
 
+    /** Takes the newest frame from [slot] and runs [block] on it, at most once every [everyMs]. */
+    private fun pollLoop(
+        slot: AtomicReference<CameraFrame?>,
+        everyMs: Long = 33,
+        block: suspend (CameraFrame) -> Unit
+    ): Job = coroutineScope.launch(stage1LoopsDispatcher) {
+        while (true) {
+            val startTime = System.currentTimeMillis()
+            val frame = slot.getAndSet(null)
+            if (frame != null && !isCaptured.get()) block(frame)
+            delay(max(1, everyMs - (System.currentTimeMillis() - startTime)))
+        }
+    }
+
+    // ---------- Stage 1 ----------
+
     private suspend fun processStage1(frame: CameraFrame) = coroutineScope {
         try {
             if (System.currentTimeMillis() - frame.timestamp > 500) {
@@ -303,174 +387,156 @@ abstract class ImageProcessor(
             if (preferenceStore.get(ProcessingSettings.SAVE_STAGE1_IMAGE)) {
                 controller.saveBitmap(imageDataProvider.getAsBitmap(), "Stage1Img")
             }
-
             if (preferenceStore.get(ProcessingSettings.SAVE_STAGE1_UPRIGHT_IMAGE)) {
                 controller.saveBitmap(imageDataProvider.getAsUprightBitmap(), "Stage1UpImg")
             }
+
             val glareDeferred = async(stage1LoopsDispatcher) { glareRunner.run(imageDataProvider) }
             val brightnessDeferred =
                 async(stage1LoopsDispatcher) { brightnessRunner.run(imageDataProvider) }
             val glare = glareDeferred.await()
             val brightness = brightnessDeferred.await()
             imageDataProvider.clearCache()
-            val warnings = mutableListOf<Warning>()
-            val passedProcessingStages = mutableListOf<ProcessingStage>()
-            when (glare) {
-                is ProcessingResult.Passed -> passedProcessingStages.add(ProcessingStage.GLARE)
-                is ProcessingResult.Failed -> warnings.add(
-                    glare.cause.toUiFailureCause().toWarning()
-                )
-            }
-            when (brightness) {
-                is ProcessingResult.Passed -> passedProcessingStages.add(ProcessingStage.BRIGHTNESS)
-                is ProcessingResult.Failed -> warnings.add(
-                    brightness.cause.toUiFailureCause().toWarning()
-                )
-            }
-            if (blurRunner.isPassed) passedProcessingStages.add(ProcessingStage.BLUR) else warnings.add(
-                Warning.Blur
-            )
-            val currentFingerResult = fingerRunner.result
-            currentFingerResult?.let {
-                when (it) {
-                    is ProcessingResult.Passed -> passedProcessingStages.add(ProcessingStage.FINGER_DETECTION)
-                    is ProcessingResult.Failed -> warnings.add(
-                        it.cause.toUiFailureCause().toWarning()
-                    )
-                }
-            } ?: warnings.add(Warning.NoFinger)
 
-            if (!provider.isFocusLockedForCapture) {
-                warnings.add(Warning.FocusNotLocked)
-            } else {
-                passedProcessingStages.add(ProcessingStage.NA)
-            }
-            val distanceVerdict =
-                if (USE_YOLO_DISTANCE) fingerDistanceTracker.verdict() else FingerDistanceTracker.Verdict.UNKNOWN
-            when (distanceVerdict) {
-                FingerDistanceTracker.Verdict.TOO_CLOSE ->
-                    if (Warning.FingerTooClose !in warnings) warnings.add(Warning.FingerTooClose)
+            val fingerResult = fingerRunner.result
+            val verdict = evaluateStage1(glare, brightness, fingerResult)
+            applyStage1Gate(verdict.passed)
 
-                FingerDistanceTracker.Verdict.TOO_FAR ->
-                    if (Warning.FingerTooFar !in warnings) warnings.add(Warning.FingerTooFar)
-
-                else -> Unit
-            }
-
-            val distanceOk = !USE_YOLO_DISTANCE || fingerDistanceTracker.isGoodAndStable()
-
-            val isStage1PassedGate = if (strategyConfig.useRollingConfidence) {
-                blurRunner.isConfident() && fingerRunner.isConfident() &&
-                        glareRunner.isConfident() && brightnessRunner.isConfident() &&
-                        provider.isFocusLockedForCapture && distanceOk
-            } else {
-                glare.passed && brightness.passed && blurRunner.isPassed &&
-                        fingerRunner.passed && provider.isFocusLockedForCapture && distanceOk
-            }
-
-            isStage1Passed.set(isStage1PassedGate)
-
-            if (isStage1PassedGate) {
-                stage1PassedTime.compareAndSet(null, SystemClock.uptimeMillis())
-            } else {
-                listener.onStage1Error()
-                stage1PassedTime.set(null)
-                synchronized(capturedFrameBuffer) { capturedFrameBuffer.clear() }
-            }
-
-            val liveScores = LiveQualityScores(
-                blur = LiveCheckScore(
-                    label = "Blur",
-                    currentValue = blurRunner.lastConfidence,
-                    acceptedMin = if (liveBlur is LaplacianBlurMethod) blurRunner.currentThreshold() else preferenceStore.get(
-                        BlurSettings.THRESHOLD
-                    ),
-                    acceptedMax = if (liveBlur is LaplacianBlurMethod) Float.MAX_VALUE else 1.0f,
-                    passed = blurRunner.isPassed,
-                    showValues = false
-                ),
-                brightness = LiveCheckScore(
-                    label = "Brightness",
-                    currentValue = brightness.confidence,
-                    acceptedMin = 0f,
-                    acceptedMax = max(
-                        preferenceStore.get(BrightnessSettings.DARK_PERCENT),
-                        preferenceStore.get(BrightnessSettings.BRIGHT_PERCENT)
-                    ),
-                    passed = brightness.passed
-                ),
-                glare = LiveCheckScore(
-                    label = "Glare",
-                    currentValue = glare.confidence,
-                    acceptedMin = preferenceStore.get(GlareSettings.VARIANCE_MIN)
-                        .toFloat() / preferenceStore.get(GlareSettings.MAX_GLARE_VALUE),
-                    acceptedMax = preferenceStore.get(GlareSettings.VARIANCE_MAX)
-                        .toFloat() / preferenceStore.get(GlareSettings.MAX_GLARE_VALUE),
-                    passed = glare.passed
-                ),
-                fingerDetected = LiveCheckScore(
-                    label = "Finger Detected",
-                    currentValue = currentFingerResult?.confidence ?: 0f,
-                    acceptedMin = if (liveFinger is FingerCheckPythonMethod) preferenceStore.get(
-                        FingerSettings.GOOD_AREA_MIN
-                    ) else 1f,
-                    acceptedMax = if (liveFinger is FingerCheckPythonMethod) preferenceStore.get(
-                        FingerSettings.GOOD_AREA_MAX
-                    ) else 1f,
-                    passed = fingerRunner.passed
-                )
-            )
-            listener.onStage1ResultValues(liveScores)
-            listener.onStage1Result(isStage1Passed.get(), warnings, passedProcessingStages)
+            listener.onStage1ResultValues(buildLiveScores(glare, brightness, fingerResult))
+            listener.onStage1Result(isStage1Passed.get(), verdict.warnings, verdict.passedStages)
         } catch (e: Exception) {
             Log.e(TAG, "Error in Stage 1 processing", e)
         }
     }
 
-    private fun accumulateFrameForStage2(frame: CameraFrame) {
-        try {
-            if (System.currentTimeMillis() - frame.timestamp > 500) return
-            val timePassed = stage1PassedTime.get()?.let { SystemClock.uptimeMillis() - it } ?: 0L
-            if (timePassed < DELAY_IN_ACCUMULATION_OF_FRAMES) return
-            synchronized(capturedFrameBuffer) {
-                capturedFrameBuffer.add(frame)
-                if (capturedFrameBuffer.size >= preferenceStore.get(ProcessingSettings.IMAGE_COUNT_FOR_STAGE2)) {
-                    if (isCaptured.compareAndSet(false, true)) controller.triggerCapture()
-                    val freshBatch = capturedFrameBuffer.toList()
-                    capturedFrameBuffer.clear()
-                    val storedBest = bestStage1Frame.get()?.frame
-                    val finalBatch = if (storedBest != null) freshBatch + storedBest else freshBatch
-                    _capturedFrameFlow.update { finalBatch }
-                }
+    /** Collects warnings / passed stages and decides the Stage 1 gate. No state changes. */
+    private fun evaluateStage1(
+        glare: ProcessingResult<*>,
+        brightness: ProcessingResult<*>,
+        fingerResult: ProcessingResult<FingerResultData>?
+    ): Stage1Verdict {
+        val warnings = mutableListOf<Warning>()
+        val passedProcessingStages = mutableListOf<ProcessingStage>()
+        when (glare) {
+            is ProcessingResult.Passed -> passedProcessingStages.add(ProcessingStage.GLARE)
+            is ProcessingResult.Failed -> warnings.add(
+                glare.cause.toUiFailureCause().toWarning()
+            )
+        }
+        when (brightness) {
+            is ProcessingResult.Passed -> passedProcessingStages.add(ProcessingStage.BRIGHTNESS)
+            is ProcessingResult.Failed -> warnings.add(
+                brightness.cause.toUiFailureCause().toWarning()
+            )
+        }
+        if (blurRunner.isPassed) passedProcessingStages.add(ProcessingStage.BLUR) else warnings.add(
+            Warning.Blur
+        )
+        fingerResult?.let {
+            when (it) {
+                is ProcessingResult.Passed -> passedProcessingStages.add(ProcessingStage.FINGER_DETECTION)
+                is ProcessingResult.Failed -> warnings.add(
+                    it.cause.toUiFailureCause().toWarning()
+                )
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error in accumulator", e)
+        } ?: warnings.add(Warning.NoFinger)
+
+        if (!provider.isFocusLockedForCapture) {
+            warnings.add(Warning.FocusNotLocked)
+        } else {
+            passedProcessingStages.add(ProcessingStage.NA)
+        }
+        val distanceVerdict =
+            if (USE_YOLO_DISTANCE) fingerDistanceTracker.verdict() else FingerDistanceTracker.Verdict.UNKNOWN
+        when (distanceVerdict) {
+            FingerDistanceTracker.Verdict.TOO_CLOSE ->
+                if (Warning.FingerTooClose !in warnings) warnings.add(Warning.FingerTooClose)
+
+            FingerDistanceTracker.Verdict.TOO_FAR ->
+                if (Warning.FingerTooFar !in warnings) warnings.add(Warning.FingerTooFar)
+
+            else -> Unit
+        }
+
+        val distanceOk = !USE_YOLO_DISTANCE || fingerDistanceTracker.isGoodAndStable()
+
+        val passed = if (strategyConfig.useRollingConfidence) {
+            blurRunner.isConfident() && fingerRunner.isConfident() &&
+                    glareRunner.isConfident() && brightnessRunner.isConfident() &&
+                    provider.isFocusLockedForCapture && distanceOk
+        } else {
+            glare.passed && brightness.passed && blurRunner.isPassed &&
+                    fingerRunner.passed && provider.isFocusLockedForCapture && distanceOk
+        }
+        return Stage1Verdict(passed, warnings, passedProcessingStages)
+    }
+
+    private fun applyStage1Gate(passed: Boolean) {
+        isStage1Passed.set(passed)
+        if (passed) {
+            stage1PassedTime.compareAndSet(null, SystemClock.uptimeMillis())
+        } else {
+            listener.onStage1Error()
+            stage1PassedTime.set(null)
+            synchronized(capturedFrameBuffer) { capturedFrameBuffer.clear() }
         }
     }
 
-    abstract suspend fun processStage2(candidateBatch: List<CameraFrame>)
+    /** Values for the live quality panel. Display only. */
+    private fun buildLiveScores(
+        glare: ProcessingResult<*>,
+        brightness: ProcessingResult<*>,
+        fingerResult: ProcessingResult<FingerResultData>?
+    ) = LiveQualityScores(
+        blur = LiveCheckScore(
+            label = "Blur",
+            currentValue = blurRunner.lastConfidence,
+            acceptedMin = if (liveBlur is LaplacianBlurMethod) blurRunner.currentThreshold() else preferenceStore.get(
+                BlurSettings.THRESHOLD
+            ),
+            acceptedMax = if (liveBlur is LaplacianBlurMethod) Float.MAX_VALUE else 1.0f,
+            passed = blurRunner.isPassed,
+            showValues = false
+        ),
+        brightness = LiveCheckScore(
+            label = "Brightness",
+            currentValue = brightness.confidence,
+            acceptedMin = 0f,
+            acceptedMax = max(
+                preferenceStore.get(BrightnessSettings.DARK_PERCENT),
+                preferenceStore.get(BrightnessSettings.BRIGHT_PERCENT)
+            ),
+            passed = brightness.passed
+        ),
+        glare = LiveCheckScore(
+            label = "Glare",
+            currentValue = glare.confidence,
+            acceptedMin = preferenceStore.get(GlareSettings.VARIANCE_MIN)
+                .toFloat() / preferenceStore.get(GlareSettings.MAX_GLARE_VALUE),
+            acceptedMax = preferenceStore.get(GlareSettings.VARIANCE_MAX)
+                .toFloat() / preferenceStore.get(GlareSettings.MAX_GLARE_VALUE),
+            passed = glare.passed
+        ),
+        fingerDetected = LiveCheckScore(
+            label = "Finger Detected",
+            currentValue = fingerResult?.confidence ?: 0f,
+            acceptedMin = if (liveFinger is FingerCheckPythonMethod) preferenceStore.get(
+                FingerSettings.GOOD_AREA_MIN
+            ) else 1f,
+            acceptedMax = if (liveFinger is FingerCheckPythonMethod) preferenceStore.get(
+                FingerSettings.GOOD_AREA_MAX
+            ) else 1f,
+            passed = fingerRunner.passed
+        )
+    )
 
-    override fun onImageAvailable(reader: ImageReader) {
-        if (isCollectingImage.compareAndSet(false, true)) {
-            try {
-                val image = reader.acquireLatestImage() ?: return
-                val processingId = processingCounter.incrementAndGet()
-                image.use {
-                    val cameraFrame = CameraFrame(
-                        processingId = processingId,
-                        byteArray = it.toByteArray(),
-                        width = it.width,
-                        height = it.height,
-                        timestamp = System.currentTimeMillis(),
-                        rotationDegrees = provider.totalRotation,
-                        yRowStride = it.planes[0].rowStride
-                    )
-                    frameSlots.forEach { it.set(cameraFrame) }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to acquire image: ${e.message}")
-            } finally {
-                isCollectingImage.set(false)
+    // ---------- Other loop bodies ----------
+
+    private fun onBlurResult(frame: CameraFrame, confidence: Float, passed: Boolean) {
+        if (fingerRunner.passed) {
+            val current = bestStage1Frame.get()
+            if (current == null || confidence > current.stage1BlurConfidence) {
+                bestStage1Frame.set(BestFrameCandidate(frame, confidence))
             }
         }
     }
@@ -510,51 +576,45 @@ abstract class ImageProcessor(
         }
     }
 
-    /** Takes the newest frame from [slot] and runs [block] on it, at most once every [everyMs]. */
-    private fun pollLoop(
-        slot: AtomicReference<CameraFrame?>,
-        everyMs: Long = 33,
-        block: suspend (CameraFrame) -> Unit
-    ): Job = coroutineScope.launch(stage1LoopsDispatcher) {
-        while (true) {
-            val startTime = System.currentTimeMillis()
-            val frame = slot.getAndSet(null)
-            if (frame != null && !isCaptured.get()) block(frame)
-            delay(max(1, everyMs - (System.currentTimeMillis() - startTime)))
+    private fun accumulateFrameForStage2(frame: CameraFrame) {
+        try {
+            if (System.currentTimeMillis() - frame.timestamp > 500) return
+            val timePassed = stage1PassedTime.get()?.let { SystemClock.uptimeMillis() - it } ?: 0L
+            if (timePassed < DELAY_IN_ACCUMULATION_OF_FRAMES) return
+            synchronized(capturedFrameBuffer) {
+                capturedFrameBuffer.add(frame)
+                if (capturedFrameBuffer.size >= preferenceStore.get(ProcessingSettings.IMAGE_COUNT_FOR_STAGE2)) {
+                    if (isCaptured.compareAndSet(false, true)) controller.triggerCapture()
+                    val freshBatch = capturedFrameBuffer.toList()
+                    capturedFrameBuffer.clear()
+                    val storedBest = bestStage1Frame.get()?.frame
+                    val finalBatch = if (storedBest != null) freshBatch + storedBest else freshBatch
+                    _capturedFrameFlow.update { finalBatch }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error in accumulator", e)
         }
     }
 
-    internal fun addToFinalBuffer(image: SegmentedFrame) =
-        synchronized(finalBuffer) { finalBuffer.add(image) }
+    // ---------- Private helpers ----------
 
     private fun getFinalBufferSize(): Int = synchronized(finalBuffer) { finalBuffer.size }
-    abstract fun unlockAccumulator()
-    fun getFinalFrame(): SegmentedFrame = synchronized(finalBuffer) { finalBuffer.first() }
 
-    open fun reset() {
-        isCaptured.set(true)
-        frameSlots.forEach { it.getAndSet(null)?.clearCroppedCache() }
-        synchronized(finalBuffer) { finalBuffer.clear() }
-        synchronized(capturedFrameBuffer) { capturedFrameBuffer.clear() }
-        _capturedFrameFlow.update { null }
-        isStage1Passed.set(false)
-        stage1PassedTime.set(null)
-        bestStage1Frame.set(null)
-        blurRunner.reset()
-        fingerRunner.reset()
-        glareRunner.reset()
-        brightnessRunner.reset()
-        isCaptured.set(false)
-    }
+    private fun resolveLiveBlur(): ImageProcessingMethod<Unit> =
+        when (preferenceStore.get(LiveCheckSettings.LIVE_BLUR_MODEL)) {
+            LiveBlurMethodType.Densenet, LiveBlurMethodType.NewDensenet -> blurCheck
+            LiveBlurMethodType.Laplacian -> laplacianBlurCheck
+        }
 
-    open fun close() {
-        stage1Job?.cancel(); fingerCheckJob?.cancel(); mediapipeCheckJob?.cancel(); blurCheckJob?.cancel()
-        accumulatorJob?.cancel(); stage2Job?.cancel(); yoloJob?.cancel()
-        stage1LoopsDispatcher.close()
-        frameSlots.forEach { it.get()?.clearCroppedCache() }
-        synchronized(capturedFrameBuffer) { capturedFrameBuffer.forEach { it.clearCroppedCache() } }
-        bestStage1Frame.get()?.frame?.clearCroppedCache()
-    }
+    private fun resolveLiveFinger(): ImageProcessingMethod<FingerResultData> =
+        fingerCheckFactory.create(
+            getCutoutRect = provider::getCutoutRectInImageCoordinates,
+            getPreviewSize = provider::previewSize,
+            methodOverride = preferenceStore.get(LiveCheckSettings.LIVE_FINGER_MODEL)
+        )
+
+    // ---------- Contracts ----------
 
     interface Provider {
         val totalRotation: Int
