@@ -119,7 +119,7 @@ class FingerCheckRunner(
                 Log.d(TAG_MP, "passed=true confidence=${result.confidence}")
             } else {
                 Log.d(TAG_MP, "passed=false confidence=${result.confidence}")
-                if (hsvFailed() && !yoloPassed()) {
+                if (!hsvPassed() && !yoloPassed()) {
                     apply(result, cutoutRect, frame, isCaptured)
                     confidence.record(false)
                 }
