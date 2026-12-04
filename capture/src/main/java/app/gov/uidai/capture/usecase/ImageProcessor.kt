@@ -180,7 +180,7 @@ abstract class ImageProcessor(
     private val latestRawFrame4 = AtomicReference<CameraFrame?>()
     private val latestRawFrame5 = AtomicReference<CameraFrame?>()
     protected var fingerYoloAnalyzer: FingerYoloAnalyzer? = null
-    private var yoloTestJob: Job? = null
+    private var yoloJob: Job? = null
     private val capturedFrameBuffer = Collections.synchronizedList(mutableListOf<CameraFrame>())
     private val _capturedFrameFlow = MutableStateFlow<List<CameraFrame>?>(null)
     private val capturedFrameFlow = _capturedFrameFlow.asStateFlow()
@@ -326,7 +326,7 @@ abstract class ImageProcessor(
             }
         }
 
-        yoloTestJob = coroutineScope.launch(stage1LoopsDispatcher) {
+        yoloJob = coroutineScope.launch(stage1LoopsDispatcher) {
             while (true) {
                 val frame = latestRawFrame5.getAndSet(null)
                 val analyzer = fingerYoloAnalyzer
@@ -627,7 +627,7 @@ abstract class ImageProcessor(
 
     open fun close() {
         stage1Job?.cancel(); fingerCheckJob?.cancel(); mediapipeCheckJob?.cancel(); blurCheckJob?.cancel()
-        accumulatorJob?.cancel(); stage2Job?.cancel(); yoloTestJob?.cancel()
+        accumulatorJob?.cancel(); stage2Job?.cancel(); yoloJob?.cancel()
         stage1LoopsDispatcher.close()
         latestRawFrame0.get()?.clearCroppedCache()
         latestRawFrame1.get()?.clearCroppedCache()
