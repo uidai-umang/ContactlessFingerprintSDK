@@ -67,7 +67,7 @@ class MediapipeSegmenter(
                 setRunningMode(RunningMode.IMAGE)
                 setBaseOptions(baseOptions)
                 setOutputCategoryMask(true)
-                setOutputConfidenceMasks(true)
+                setOutputConfidenceMasks(false)
             }
             val options = optionsBuilder.build()
             imageSegmenter = ImageSegmenter.createFromOptions(context, options)
@@ -114,8 +114,6 @@ class MediapipeSegmenter(
         val result = logExecutionTime(TAG, "Finger Check Inference Time") {
             imageSegmenter?.segment(mpImage)
         }
-
-        result?.let { logConfidenceBands(it, scaledW, scaledCutoutRect) }
 
         val outputMPImage = result?.categoryMask()?.get()
 
@@ -286,26 +284,6 @@ class MediapipeSegmenter(
         }*/
 
         return boundingBox to isResultValid
-    }
-
-    /** Step 1 debug: how confident the model is about "person" inside the guide box. */
-    private fun logConfidenceBands(result: ImageSegmenterResult, imageWidth: Int, guideBox: Rect) {
-        val mask = result.confidenceMasks().orElse(null)?.firstOrNull() ?: return
-        val conf = ByteBufferExtractor.extract(mask).order(ByteOrder.nativeOrder()).asFloatBuffer()
-
-        var high = 0; var mid = 0; var low = 0
-        for (y in guideBox.top until guideBox.bottom) {
-            for (x in guideBox.left until guideBox.right) {
-                val c = conf.get(y * imageWidth + x)
-                when {
-                    c >= 0.5f -> high++
-                    c >= 0.3f -> mid++
-                    else -> low++
-                }
-            }
-        }
-        val total = (high + mid + low).coerceAtLeast(1)
-        Log.i(TAG, "MP_STEP1 high=${high * 100 / total}% mid=${mid * 100 / total}% low=${low * 100 / total}%")
     }
 
     private fun getBitmapMask(
