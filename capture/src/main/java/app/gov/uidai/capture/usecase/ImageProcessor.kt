@@ -620,6 +620,8 @@ abstract class ImageProcessor(
         bestStage1Frame.set(null)
         blurRunner.reset()
         fingerRunner.reset()
+        glareRunner.reset()
+        brightnessRunner.reset()
         isCaptured.set(false)
     }
 

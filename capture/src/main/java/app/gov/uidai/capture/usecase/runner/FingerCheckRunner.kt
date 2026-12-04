@@ -184,5 +184,6 @@ class FingerCheckRunner(
         mediapipeResult.set(null)
         yoloResult.set(null)
         combinedResult.set(null)
+        confidence.reset()
     }
 }

@@ -15,4 +15,6 @@ class BrightnessCheckRunner(private val brightnessCheck: BrightnessCheck) {
     }
 
     fun isConfident(): Boolean = confidence.isConfident()
+
+    fun reset() = confidence.reset()
 }

@@ -15,4 +15,6 @@ class GlareCheckRunner(private val glareCheck: GlareCheck) {
     }
 
     fun isConfident(): Boolean = confidence.isConfident()
+
+    fun reset() = confidence.reset()
 }
