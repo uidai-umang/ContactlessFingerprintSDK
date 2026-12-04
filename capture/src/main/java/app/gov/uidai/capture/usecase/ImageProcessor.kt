@@ -23,7 +23,6 @@ import app.gov.uidai.capture.domain.model.CameraFrame
 import app.gov.uidai.capture.domain.model.CaptureStrategyType
 import app.gov.uidai.capture.domain.model.FingerCheckMethodType
 import app.gov.uidai.capture.domain.model.FingerResultData
-import app.gov.uidai.capture.domain.model.ImageDataProvider
 import app.gov.uidai.capture.domain.model.ImageProcessingMethod
 import app.gov.uidai.capture.domain.model.LiveBlurMethodType
 import app.gov.uidai.capture.domain.model.LiveCheckScore
@@ -54,7 +53,6 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -174,8 +172,10 @@ abstract class ImageProcessor(
     }
 
     // Latest frame per loop. Each loop takes the newest frame and ignores the ones it missed.
-    private val latestRawFrame0 = AtomicReference<CameraFrame?>() // Stage 1 (glare, brightness, gate)
-    private val latestRawFrame1 = AtomicReference<CameraFrame?>() // Accumulator (frames for Stage 2)
+    private val latestRawFrame0 =
+        AtomicReference<CameraFrame?>() // Stage 1 (glare, brightness, gate)
+    private val latestRawFrame1 =
+        AtomicReference<CameraFrame?>() // Accumulator (frames for Stage 2)
     private val latestRawFrame2 = AtomicReference<CameraFrame?>() // Blur check
     private val latestRawFrame3 = AtomicReference<CameraFrame?>() // HSV finger check
     private val latestRawFrame4 = AtomicReference<CameraFrame?>() // Mediapipe finger check
@@ -255,7 +255,8 @@ abstract class ImageProcessor(
 
         // Mediapipe -- independent, slower. Only surfaces when it passes,
         // or when it fails and no other finger check holds a pass -- see FingerCheckRunner.
-        mediapipeCheckJob = pollLoop(latestRawFrame4) { fingerRunner.runMediapipe(it, isCaptured.get()) }
+        mediapipeCheckJob =
+            pollLoop(latestRawFrame4) { fingerRunner.runMediapipe(it, isCaptured.get()) }
 
         blurCheckJob = pollLoop(latestRawFrame2) { blurRunner.run(it) }
 
@@ -297,30 +298,12 @@ abstract class ImageProcessor(
                 )
                 return@coroutineScope
             }
-            val cutoutRect = provider.getCutoutRectInImageCoordinates(
-                Size(frame.width, frame.height),
-                frame.rotationDegrees
-            )
-            if (!CutoutRectUtils.isValid(cutoutRect)) {
-                Log.w(
-                    TAG,
-                    "STAGE1_SKIP -- invalid cutout=$cutoutRect previewSize=${provider.previewSize}"
-                )
-                return@coroutineScope
-            }
-            val (croppedByteArray, croppedByteArraySize) = frame.getByteArray(
-                requiresCropping = true,
-                cutoutRect = cutoutRect
-            )
-            val imageDataProvider = ImageDataProvider(
-                croppedByteArray,
-                croppedByteArraySize.width,
-                croppedByteArraySize.height,
-                frame.rotationDegrees
-            )
+            val imageDataProvider = provider.guideBoxCrop(frame) ?: return@coroutineScope
+
             if (preferenceStore.get(ProcessingSettings.SAVE_STAGE1_IMAGE)) {
                 controller.saveBitmap(imageDataProvider.getAsBitmap(), "Stage1Img")
             }
+
             if (preferenceStore.get(ProcessingSettings.SAVE_STAGE1_UPRIGHT_IMAGE)) {
                 controller.saveBitmap(imageDataProvider.getAsUprightBitmap(), "Stage1UpImg")
             }
@@ -497,9 +480,14 @@ abstract class ImageProcessor(
         try {
             val boxes = analyzer.detect(frame)
             val swapped = frame.rotationDegrees == 90 || frame.rotationDegrees == 270
-            val upright = if (swapped) Size(frame.height, frame.width) else Size(frame.width, frame.height)
+            val upright =
+                if (swapped) Size(frame.height, frame.width) else Size(frame.width, frame.height)
             val distances = boxes.map {
-                controller.getYoloFingerDistanceMM(it, upright, frame.rotationDegrees) * fingerWidthFactor
+                controller.getYoloFingerDistanceMM(
+                    it,
+                    upright,
+                    frame.rotationDegrees
+                ) * fingerWidthFactor
             }
 
             // Box nearest the frame centre; ignore boxes covering most of the frame.
@@ -515,6 +503,8 @@ abstract class ImageProcessor(
                 }
             fingerDistanceTracker.record(picked?.let { distances[it] })
             fingerRunner.runYolo(frame, picked?.let { boxes[it] }, isCaptured.get())
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "YOLO distance check failed", e)
         }

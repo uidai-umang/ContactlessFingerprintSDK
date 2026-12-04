@@ -11,9 +11,10 @@ import app.gov.uidai.capture.domain.model.ImageProcessingMethod
 import app.gov.uidai.capture.domain.model.ProcessingResult
 import app.gov.uidai.capture.domain.model.Warning
 import app.gov.uidai.capture.pref.PreferenceStore
-import app.gov.uidai.capture.usecase.CutoutRectUtils
 import app.gov.uidai.capture.usecase.ImageProcessor
 import app.gov.uidai.capture.usecase.ProcessingSettings
+import app.gov.uidai.capture.usecase.cropTo
+import app.gov.uidai.capture.usecase.guideBox
 import app.gov.uidai.capture.utils.RollingConfidence
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -65,13 +66,8 @@ class FingerCheckRunner(
     fun runHsv(frame: CameraFrame, isCaptured: Boolean) {
         if (isCaptured) return
         try {
-            val cutoutRect = provider.getCutoutRectInImageCoordinates(Size(frame.width, frame.height), frame.rotationDegrees)
-            if (!CutoutRectUtils.isValid(cutoutRect)) {
-                Log.w(TAG_HSV, "INVALID cutoutRect -- skipping this frame entirely")
-                return
-            }
-            val (byteArray, byteArraySize) = frame.getByteArray(requiresCropping = true, cutoutRect = cutoutRect)
-            val imageDataProvider = ImageDataProvider(byteArray, byteArraySize.width, byteArraySize.height, frame.rotationDegrees)
+            val cutoutRect = provider.guideBox(frame) ?: return
+            val imageDataProvider = frame.cropTo(cutoutRect)
             if (preferenceStore.get(ProcessingSettings.SAVE_FINGER_CHECK_INPUT)) {
                 coroutineScope.launch { controller.saveBitmap(imageDataProvider.getAsBitmap(), "FingerCheckInput") }
             }
@@ -101,11 +97,8 @@ class FingerCheckRunner(
     fun runMediapipe(frame: CameraFrame, isCaptured: Boolean) {
         if (isCaptured) return
         try {
-            val cutoutRect = provider.getCutoutRectInImageCoordinates(Size(frame.width, frame.height), frame.rotationDegrees)
-            if (!CutoutRectUtils.isValid(cutoutRect)) {
-                Log.w(TAG_MP, "INVALID cutoutRect -- skipping this frame entirely")
-                return
-            }
+            val cutoutRect = provider.guideBox(frame) ?: return
+            // Mediapipe runs on the full frame and crops its own mask to the guide box.
             val (byteArray, byteArraySize) = frame.getByteArray(requiresCropping = false, cutoutRect = cutoutRect)
             val imageDataProvider = ImageDataProvider(byteArray, byteArraySize.width, byteArraySize.height, frame.rotationDegrees)
 
@@ -133,8 +126,7 @@ class FingerCheckRunner(
     fun runYolo(frame: CameraFrame, box: RectF?, isCaptured: Boolean) {
         if (isCaptured) return
         try {
-            val cutoutRect = provider.getCutoutRectInImageCoordinates(Size(frame.width, frame.height), frame.rotationDegrees)
-            if (!CutoutRectUtils.isValid(cutoutRect)) return
+            val cutoutRect = provider.guideBox(frame) ?: return
 
             val result: ProcessingResult<FingerResultData> = if (box != null) {
                 ProcessingResult.Passed(data = FingerResultData(box = box), confidence = 1f)
