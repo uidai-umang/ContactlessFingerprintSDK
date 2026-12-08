@@ -161,7 +161,6 @@ abstract class ImageProcessor(
             laplacianBlur = laplacianBlurCheck,
             densenetBlur = blurCheck,
             provider = provider,
-            controller = controller,
             preferenceStore = preferenceStore,
             onBlurResult = ::onBlurResult
         )
