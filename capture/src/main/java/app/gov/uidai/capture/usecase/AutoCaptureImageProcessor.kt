@@ -85,17 +85,7 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
         LaplacianBlurMethod(minVariance = 300f)
     }
 
-    private val stage2DensenetCheck by lazy {
-        blurCheckFactory.createWithDebugCallback { bitmap, callId, label ->
-            coroutineScope.launch {
-                try {
-                    saveBitmap(bitmap, "S2_DN_Call${callId}_$label")
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed to save Stage2 debug crop", e)
-                }
-            }
-        }
-    }
+    private val stage2DensenetCheck by lazy { blurCheckFactory.create() }
 
     private val stage2BlurChecks: List<ImageProcessingMethod<Unit>> by lazy {
         listOf(

@@ -14,8 +14,7 @@ import java.nio.ByteBuffer
 
 class DensenetBlurMethod(
     private val context: Context,
-    private val blurConfig: BlurConfig,
-    private val onDebugCrop: ((bitmap: Bitmap, callId: Int, label: String) -> Unit)? = null
+    private val blurConfig: BlurConfig
 ) : ImageProcessingMethod<Unit> {
     companion object {
         private val TAG = DensenetBlurMethod::class.simpleName
@@ -25,39 +24,29 @@ class DensenetBlurMethod(
         DensenetBlur(context, blurConfig.modelPath)
     }
 
-    private val py by lazy { Python.getInstance() }
-    private val fingerSegmentModule by lazy { py.getModule("blur_detector_laplacian") }
-
-    // Debug: id counter so each call's saved crop is traceable back to
-    // logs by number, since this runs once per candidate per Stage 2 call.
-    private var callCounter = 0
+    private val fingerSegmentModule by lazy {
+        Python.getInstance().getModule("blur_detector_laplacian")
+    }
 
     override fun run(provider: ImageDataProvider): ProcessingResult<Unit> {
         if (!blurConfig.enabled) {
             return ProcessingResult.Passed(data = Unit, confidence = 1.0f)
         }
-        try {
-            val callId = callCounter++
-            val bitmap = provider.getAsUprightBitmap()
-            val (croppedBitmap, cropLabel) = cropToFingerIfPossible(bitmap)
+        return try {
+            // Score only the finger: crop the upright frame to the finger box before the model's resize.
+            val (croppedBitmap, cropLabel) = cropToFingerIfPossible(provider.getAsUprightBitmap())
             val blurResult = densenetBlur.detectBlur(croppedBitmap, blurConfig.threshold)
             val passed = blurResult?.isSharp ?: false
             val confidence = blurResult?.confidence ?: 0f
-            Log.i(TAG, "STAGE2_DEBUG [DenseNet call=$callId] confidence=$confidence passed=$passed crop=$cropLabel")
+            Log.d(TAG, "DenseNet confidence=$confidence passed=$passed crop=$cropLabel")
 
-            if (!passed) {
-                val conf = String.format("%.3f", confidence)
-                saveDebugCrop(bitmap, callId, "FAIL_${conf}_input")          // what came in
-                saveDebugCrop(croppedBitmap, callId, "FAIL_${conf}_$cropLabel") // what DenseNet scored
-            }
-
-            return if (passed) {
+            if (passed) {
                 ProcessingResult.Passed(data = Unit, confidence = confidence)
             } else {
                 ProcessingResult.Failed(cause = Warning.Blur, status = -1, confidence = confidence)
             }
         } catch (e: Exception) {
-            return ProcessingResult.Failed(
+            ProcessingResult.Failed(
                 cause = Error.SomethingWentWrong,
                 status = -1,
                 confidence = 0f,
@@ -66,6 +55,7 @@ class DensenetBlurMethod(
         }
     }
 
+    /** Crops to the finger box from blur_detector_laplacian; whole frame if no finger is found. */
     private fun cropToFingerIfPossible(bitmap: Bitmap): Pair<Bitmap, String> {
         return try {
             val argbBitmap = if (bitmap.config == Bitmap.Config.ARGB_8888) {
@@ -89,15 +79,8 @@ class DensenetBlurMethod(
 
             Bitmap.createBitmap(argbBitmap, x, y, w, h) to "bbox_${x}_${y}_${w}x$h"
         } catch (e: Exception) {
-            Log.w(TAG, "FINGER_CROP -- failed, scoring whole frame", e)
+            Log.w(TAG, "Finger crop failed, scoring whole frame", e)
             bitmap to "cropFailed"
-        }
-    }
-    private fun saveDebugCrop(bitmap: Bitmap, callId: Int, label: String) {
-        try {
-            onDebugCrop?.invoke(bitmap, callId, label)
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to log debug crop", e)
         }
     }
 }
