@@ -133,57 +133,43 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
         try {
             listener.onStage2ProcessingStageUpdate(ProcessingStage.BLUR)
 
-            val blurOnCrop = preferenceStore.get(ProcessingSettings.CROPPED_INPUT_TO_BLUR_MODEL)
-
-            val imageDataProviders = candidateBatch.map { frame ->
-                val (byteArray, byteArraySize) = frame.getByteArray(
-                    requiresCropping = blurOnCrop,
-                    cutoutRect = provider.getCutoutRectInImageCoordinates(
-                        Size(frame.width, frame.height),
-                        frame.rotationDegrees
-                    )
-                )
-
-                ImageDataProvider(
-                    byteArray,
-                    byteArraySize.width,
-                    byteArraySize.height,
-                    frame.rotationDegrees
-                )
+            // DenseNet scores each candidate's YOLO finger crop. A candidate with no YOLO box
+            // near its time (e.g. an old bestStage1Frame) gets no crop and counts as failed.
+            val fingerCrops: List<ImageDataProvider?> = candidateBatch.map { frame ->
+                fingerBoxFor(frame)?.let { frame.cropToFingerBox(it) }
             }
 
-            val blurResults = withContext(blurExecutor.asCoroutineDispatcher()) {
-                imageDataProviders.map { dataProvider ->
+            val blurResults: List<Stage2BlurResult?> = withContext(blurExecutor.asCoroutineDispatcher()) {
+                fingerCrops.map { crop ->
                     async {
-                        Stage2BlurResult(
-                            stage2BlurChecks.map { check ->
-                                check.run(dataProvider)
-                            }
-                        )
+                        crop?.let { Stage2BlurResult(stage2BlurChecks.map { check -> check.run(it) }) }
                     }
                 }.awaitAll()
             }
 
-            imageDataProviders.forEachIndexed { i, dataProvider ->
-                val conf = blurResults[i].primaryConfidence
-                saveBitmap(dataProvider.getAsUprightBitmap(), "S2_${i}_1_RankInput_conf${conf}")
+            fingerCrops.forEachIndexed { i, crop ->
+                if (crop == null) return@forEachIndexed
+                val conf = blurResults[i]?.primaryConfidence ?: 0f
+                saveBitmap(crop.getAsUprightBitmap(), "S2_${i}_1_RankInput_conf${conf}")
             }
 
             if (preferenceStore.get(ProcessingSettings.SAVE_BLUR_INPUT)) {
-                imageDataProviders.forEachIndexed { i, dataProvider ->
-                    val conf = blurResults[i].primaryConfidence
+                fingerCrops.forEachIndexed { i, crop ->
+                    if (crop == null) return@forEachIndexed
+                    val conf = blurResults[i]?.primaryConfidence ?: 0f
                     val confFormatted = String.format("%.2f", conf).removePrefix("0")
-                    saveBitmap(dataProvider.getAsUprightBitmap(), "BlurInput($confFormatted)")
+                    saveBitmap(crop.getAsUprightBitmap(), "BlurInput($confFormatted)")
                 }
             }
 
-            if (blurResults.none { it.allPassed }) {
-                imageDataProviders.forEach { it.clearCache() }
+            fingerCrops.forEach { it?.clearCache() }
+
+            if (blurResults.none { it?.allPassed == true }) {
                 Log.w(
                     TAG,
                     "STAGE2_REJECT -- Blur failed. Per-candidate: " +
                             blurResults.mapIndexed { i, r ->
-                                "candidate$i=[${r.describe()}]"
+                                "candidate$i=[${r?.describe() ?: "noFingerBox"}]"
                             }.joinToString(" | ")
                 )
                 listener.onStage2Result(passed = false, errors = listOf(Error.Blur))
@@ -191,30 +177,19 @@ class AutoCaptureImageProcessor @AssistedInject constructor(
             }
 
             val winnerIndex = blurResults.indices
-                .filter { blurResults[it].allPassed }
-                .maxBy { blurResults[it].primaryConfidence }
+                .filter { blurResults[it]?.allPassed == true }
+                .maxBy { blurResults[it]!!.primaryConfidence }
             val bestFrame = candidateBatch[winnerIndex]
-            val winnerBlurScore = blurResults[winnerIndex].primaryConfidence
+            val winnerBlurScore = blurResults[winnerIndex]!!.primaryConfidence
 
             val cutoutRect = provider.getCutoutRectInImageCoordinates(
                 Size(bestFrame.width, bestFrame.height),
                 bestFrame.rotationDegrees
             )
 
-            // The winner's crop was already converted during ranking, so reuse it.
+            // The delivered image is still the winner's guide-box crop, not the finger crop.
             // Its bitmap becomes the delivered image, so it must never be clearCache()'d.
-            val winnerProvider = if (blurOnCrop) {
-                imageDataProviders[winnerIndex]
-            } else {
-                val (croppedByteArray, croppedSize) = bestFrame.getByteArray(
-                    requiresCropping = true,
-                    cutoutRect = cutoutRect
-                )
-                ImageDataProvider(croppedByteArray, croppedSize.width, croppedSize.height, bestFrame.rotationDegrees)
-            }
-            imageDataProviders.forEachIndexed { i, p ->
-                if (!(blurOnCrop && i == winnerIndex)) p.clearCache()
-            }
+            val winnerProvider = bestFrame.cropTo(cutoutRect)
             val croppedBitmap = winnerProvider.getAsUprightBitmap()
 
             // ----------------------------------------------------------------------

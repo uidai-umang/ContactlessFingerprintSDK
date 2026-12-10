@@ -1,6 +1,5 @@
 package app.gov.uidai.capture.usecase.runner
 
-import android.graphics.Rect
 import android.graphics.RectF
 import android.util.Log
 import app.gov.uidai.capture.domain.config.BlurSettings
@@ -10,34 +9,27 @@ import app.gov.uidai.capture.domain.model.ImageProcessingMethod
 import app.gov.uidai.capture.domain.model.ProcessingResult
 import app.gov.uidai.capture.pref.PreferenceStore
 import app.gov.uidai.capture.usecase.ImageProcessor
+import app.gov.uidai.capture.usecase.cropToFingerBox
 import app.gov.uidai.capture.usecase.guideBoxCrop
 import app.gov.uidai.capture.utils.BlurGate
 import app.gov.uidai.capture.utils.RollingConfidence
-import app.gov.uidai.capture.utils.extension.cropNV21
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.selects.select
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.abs
 
 class BlurCheckRunner(
     private val laplacianBlur: ImageProcessingMethod<Unit>,
     private val densenetBlur: ImageProcessingMethod<Unit>,
     private val provider: ImageProcessor.Provider,
     private val preferenceStore: PreferenceStore,
-    private val latestFingerBox: () -> Pair<RectF, Long>?,
+    private val fingerBoxFor: (CameraFrame) -> RectF?,
     private val onBlurResult: (frame: CameraFrame, confidence: Float, passed: Boolean) -> Unit
 ) {
     companion object {
         private const val TAG = "BlurCheckRunner"
-
-        // YOLO runs every 400 ms; an older box no longer matches the frame.
-        private const val FINGER_BOX_MAX_AGE_MS = 1000L
-
-        // Extra margin around the YOLO box, for finger movement since YOLO ran.
-        private const val FINGER_BOX_PADDING = 0.1f
     }
 
     private val confidence = RollingConfidence(windowSize = 5, requiredPassRate = 0.7f)
@@ -149,37 +141,9 @@ class BlurCheckRunner(
         null
     }
 
-    /** [frame] cropped to the latest YOLO finger box, or null if there is no fresh box. */
-    private fun fingerBoxCrop(frame: CameraFrame): ImageDataProvider? {
-        val (box, boxTime) = latestFingerBox() ?: return null
-        if (abs(frame.timestamp - boxTime) > FINGER_BOX_MAX_AGE_MS) return null
-
-        val rect = uprightToSensor(box, frame)
-        val (bytes, _) = frame.getByteArray(requiresCropping = false, cutoutRect = RectF())
-        val (crop, size) = bytes.cropNV21(frame.width, frame.height, rect)
-        if (size.width <= 0 || size.height <= 0) return null
-        return ImageDataProvider(crop, size.width, size.height, frame.rotationDegrees)
-    }
-
-    /** YOLO box (upright frame px) -> sensor-orientation rect, padded and kept inside the frame. */
-    private fun uprightToSensor(b: RectF, frame: CameraFrame): Rect {
-        val w = frame.width.toFloat()
-        val h = frame.height.toFloat()
-        val r = when (frame.rotationDegrees) {
-            90 -> RectF(b.top, h - b.right, b.bottom, h - b.left)
-            180 -> RectF(w - b.right, h - b.bottom, w - b.left, h - b.top)
-            270 -> RectF(w - b.bottom, b.left, w - b.top, b.right)
-            else -> RectF(b)
-        }
-        val padX = r.width() * FINGER_BOX_PADDING
-        val padY = r.height() * FINGER_BOX_PADDING
-        return Rect(
-            (r.left - padX).toInt().coerceAtLeast(0),
-            (r.top - padY).toInt().coerceAtLeast(0),
-            (r.right + padX).toInt().coerceAtMost(frame.width),
-            (r.bottom + padY).toInt().coerceAtMost(frame.height)
-        )
-    }
+    /** [frame] cropped to the YOLO finger box nearest its time, or null if there is none. */
+    private fun fingerBoxCrop(frame: CameraFrame): ImageDataProvider? =
+        fingerBoxFor(frame)?.let { frame.cropToFingerBox(it) }
 
     fun reset() {
         isPassed = false

@@ -20,8 +20,7 @@ class BlurCheckFactory @Inject constructor(
         private const val DENSENET_BLUR_NEW = "new_best_densenet121_blur_model_float16.tflite"
     }
 
-    /** @param cropToFinger see [DensenetBlurMethod]. */
-    fun create(cropToFinger: Boolean = true): ImageProcessingMethod<Unit> {
+    fun create(): ImageProcessingMethod<Unit> {
         val modelPath = when (preferenceStore.get(BlurSettings.MODEL)) {
             BlurCheckMethodType.Densenet -> DENSENET_BLUR
             BlurCheckMethodType.NewDensenet -> DENSENET_BLUR_NEW
@@ -32,10 +31,6 @@ class BlurCheckFactory @Inject constructor(
             modelPath = modelPath,
             threshold = preferenceStore.get(BlurSettings.THRESHOLD)
         )
-        return DensenetBlurMethod(
-            context = context,
-            blurConfig = blurConfig,
-            cropToFinger = cropToFinger
-        )
+        return DensenetBlurMethod(context = context, blurConfig = blurConfig)
     }
 }

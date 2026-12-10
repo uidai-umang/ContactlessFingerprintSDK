@@ -63,6 +63,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
 import kotlin.math.max
 
 abstract class ImageProcessor(
@@ -96,6 +97,10 @@ abstract class ImageProcessor(
             "RING" to 0.85f,
             "LITTLE" to 0.86f
         )
+
+        // YOLO runs every 400 ms: keep ~4 s of results, and match a frame only to one within 1 s.
+        private const val FINGER_BOX_HISTORY = 10
+        private const val FINGER_BOX_MAX_AGE_MS = 1000L
     }
 
     // ---------- Types ----------
@@ -120,8 +125,8 @@ abstract class ImageProcessor(
 
     // ---------- Checks ----------
 
-    // Stage 1: BlurCheckRunner hands DenseNet the YOLO finger crop, so no Otsu crop here.
-    protected val blurCheck by lazy { blurCheckFactory.create(cropToFinger = false) }
+    // DenseNet is always handed the YOLO finger crop (see fingerBoxFor).
+    protected val blurCheck by lazy { blurCheckFactory.create() }
     private val laplacianBlurCheck by lazy {
         LaplacianBlurMethod(minVariance = preferenceStore.get(LaplacianBlurSettings.MIN_VARIANCE))
     }
@@ -163,7 +168,7 @@ abstract class ImageProcessor(
             densenetBlur = blurCheck,
             provider = provider,
             preferenceStore = preferenceStore,
-            latestFingerBox = { latestFingerBox },
+            fingerBoxFor = ::fingerBoxFor,
             onBlurResult = ::onBlurResult
         )
     }
@@ -193,9 +198,8 @@ abstract class ImageProcessor(
     @Volatile
     private var fingerWidthFactor = 1.0f
 
-    // Latest YOLO finger box (upright full-frame px) and its frame time. Stage 1 DenseNet scores this crop.
-    @Volatile
-    private var latestFingerBox: Pair<RectF, Long>? = null
+    // Recent YOLO results (upright full-frame px, null = no finger) with their frame time, oldest first.
+    private val recentFingerBoxes = ArrayDeque<Pair<RectF?, Long>>()
 
     // ---------- Frame slots ----------
 
@@ -275,6 +279,7 @@ abstract class ImageProcessor(
         isStage1Passed.set(false)
         stage1PassedTime.set(null)
         bestStage1Frame.set(null)
+        synchronized(recentFingerBoxes) { recentFingerBoxes.clear() } // no box from the previous finger
         blurRunner.reset()
         fingerRunner.reset()
         glareRunner.reset()
@@ -566,8 +571,8 @@ abstract class ImageProcessor(
                     dx * dx + dy * dy
                 }
 
-            // Set before the distance call below: that call can throw.
-            latestFingerBox = picked?.let { RectF(boxes[it]) to frame.timestamp }
+            // Recorded before the distance call below: that call can throw.
+            recordFingerBox(picked?.let { RectF(boxes[it]) }, frame.timestamp)
 
             val distances = boxes.map {
                 controller.getYoloFingerDistanceMM(
@@ -607,6 +612,23 @@ abstract class ImageProcessor(
     }
 
     // ---------- Private helpers ----------
+
+    private fun recordFingerBox(box: RectF?, frameTime: Long) {
+        synchronized(recentFingerBoxes) {
+            recentFingerBoxes.addLast(box to frameTime)
+            if (recentFingerBoxes.size > FINGER_BOX_HISTORY) recentFingerBoxes.removeFirst()
+        }
+    }
+
+    /**
+     * The YOLO finger box from the result closest in time to [frame], if that result is within
+     * [FINGER_BOX_MAX_AGE_MS] and found a finger. DenseNet scores this crop in Stage 1 and Stage 2.
+     */
+    protected fun fingerBoxFor(frame: CameraFrame): RectF? = synchronized(recentFingerBoxes) {
+        val nearest = recentFingerBoxes.minByOrNull { abs(it.second - frame.timestamp) } ?: return null
+        if (abs(nearest.second - frame.timestamp) > FINGER_BOX_MAX_AGE_MS) return null
+        nearest.first
+    }
 
     private fun getFinalBufferSize(): Int = synchronized(finalBuffer) { finalBuffer.size }
 
