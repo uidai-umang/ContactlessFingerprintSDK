@@ -12,9 +12,14 @@ import app.gov.uidai.capture.domain.model.Warning
 import com.chaquo.python.Python
 import java.nio.ByteBuffer
 
+/**
+ * @param cropToFinger crop to the Otsu finger box before scoring. Off for Stage 1, which
+ * already hands over the YOLO finger crop; on for Stage 2, which passes the guide-box crop.
+ */
 class DensenetBlurMethod(
     private val context: Context,
-    private val blurConfig: BlurConfig
+    private val blurConfig: BlurConfig,
+    private val cropToFinger: Boolean = true
 ) : ImageProcessingMethod<Unit> {
     companion object {
         private val TAG = DensenetBlurMethod::class.simpleName
@@ -33,9 +38,11 @@ class DensenetBlurMethod(
             return ProcessingResult.Passed(data = Unit, confidence = 1.0f)
         }
         return try {
-            // Score only the finger: crop the upright frame to the finger box before the model's resize.
-            val (croppedBitmap, cropLabel) = cropToFingerIfPossible(provider.getAsUprightBitmap())
-            val blurResult = densenetBlur.detectBlur(croppedBitmap, blurConfig.threshold)
+            val upright = provider.getAsUprightBitmap()
+            val (input, cropLabel) =
+                if (cropToFinger) cropToFingerIfPossible(upright) else upright to "asGiven"
+
+            val blurResult = densenetBlur.detectBlur(input, blurConfig.threshold)
             val passed = blurResult?.isSharp ?: false
             val confidence = blurResult?.confidence ?: 0f
             Log.d(TAG, "DenseNet confidence=$confidence passed=$passed crop=$cropLabel")

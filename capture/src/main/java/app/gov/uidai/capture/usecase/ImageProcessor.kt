@@ -120,7 +120,8 @@ abstract class ImageProcessor(
 
     // ---------- Checks ----------
 
-    protected val blurCheck by lazy { blurCheckFactory.create() }
+    // Stage 1: BlurCheckRunner hands DenseNet the YOLO finger crop, so no Otsu crop here.
+    protected val blurCheck by lazy { blurCheckFactory.create(cropToFinger = false) }
     private val laplacianBlurCheck by lazy {
         LaplacianBlurMethod(minVariance = preferenceStore.get(LaplacianBlurSettings.MIN_VARIANCE))
     }
@@ -162,6 +163,7 @@ abstract class ImageProcessor(
             densenetBlur = blurCheck,
             provider = provider,
             preferenceStore = preferenceStore,
+            latestFingerBox = { latestFingerBox },
             onBlurResult = ::onBlurResult
         )
     }
@@ -190,6 +192,10 @@ abstract class ImageProcessor(
 
     @Volatile
     private var fingerWidthFactor = 1.0f
+
+    // Latest YOLO finger box (upright full-frame px) and its frame time. Stage 1 DenseNet scores this crop.
+    @Volatile
+    private var latestFingerBox: Pair<RectF, Long>? = null
 
     // ---------- Frame slots ----------
 
@@ -547,13 +553,6 @@ abstract class ImageProcessor(
             val swapped = frame.rotationDegrees == 90 || frame.rotationDegrees == 270
             val upright =
                 if (swapped) Size(frame.height, frame.width) else Size(frame.width, frame.height)
-            val distances = boxes.map {
-                controller.getYoloFingerDistanceMM(
-                    it,
-                    upright,
-                    frame.rotationDegrees
-                ) * fingerWidthFactor
-            }
 
             // Box nearest the frame centre; ignore boxes covering most of the frame.
             val cx = upright.width / 2f
@@ -566,6 +565,17 @@ abstract class ImageProcessor(
                     val dy = boxes[it].centerY() - cy
                     dx * dx + dy * dy
                 }
+
+            // Set before the distance call below: that call can throw.
+            latestFingerBox = picked?.let { RectF(boxes[it]) to frame.timestamp }
+
+            val distances = boxes.map {
+                controller.getYoloFingerDistanceMM(
+                    it,
+                    upright,
+                    frame.rotationDegrees
+                ) * fingerWidthFactor
+            }
             fingerDistanceTracker.record(picked?.let { distances[it] })
             fingerRunner.runYolo(frame, picked?.let { boxes[it] }, isCaptured.get())
         } catch (e: kotlinx.coroutines.CancellationException) {
