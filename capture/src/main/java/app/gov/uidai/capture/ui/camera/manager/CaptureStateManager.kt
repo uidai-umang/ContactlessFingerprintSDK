@@ -34,6 +34,7 @@ class CaptureStateManager @Inject constructor() {
     private val stage2Errors = mutableListOf<Error>()
 
     private val isAccumulatingFrames = AtomicBoolean(false)
+    private val hasStage1Result = AtomicBoolean(false) // Stage 1 has run at least once since reset
     private val isStage2Processing = AtomicBoolean(false)
     private val isStage2Passed = AtomicReference<Boolean?>(null)
     private val stage2ResultValue = AtomicReference<Stage2ResultValue?>(null)
@@ -83,10 +84,13 @@ class CaptureStateManager @Inject constructor() {
                 warning = activeWarning
             )
 
-            isAccumulatingFrames.get() -> CaptureState.AutoCaptureTrigger(
+            // No warnings but gate not met yet (rolling scores filling, or YOLO missed a reading):
+            // finger is in place, so "Hold steady" instead of "Place your finger".
+            isAccumulatingFrames.get() || hasStage1Result.get() -> CaptureState.AutoCaptureTrigger(
                 info = Info.HoldStill
             )
 
+            // Only before the first Stage 1 result.
             else -> CaptureState.Initial
         }
     }
@@ -113,6 +117,7 @@ class CaptureStateManager @Inject constructor() {
         newWarnings: List<Warning>,
         passedChecks: List<ProcessingStage>
     ) {
+        hasStage1Result.set(true) // from now on, no-warning means "hold", not "place"
         val currentTime = System.currentTimeMillis()
 
         // Add or update new warnings
@@ -231,6 +236,7 @@ class CaptureStateManager @Inject constructor() {
         activeWarnings.clear()
         stage2Errors.clear()
         isAccumulatingFrames.set(false)
+        hasStage1Result.set(false) // back to "Place your finger" until Stage 1 runs again
         isStage2Processing.set(false)
         isStage2Passed.set(null)
         stage2ResultValue.set(null)
