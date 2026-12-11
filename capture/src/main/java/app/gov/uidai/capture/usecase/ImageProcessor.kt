@@ -169,6 +169,7 @@ abstract class ImageProcessor(
             provider = provider,
             preferenceStore = preferenceStore,
             fingerBoxFor = ::fingerBoxFor,
+            isAtRightDistance = ::isAtRightDistance,
             onBlurResult = ::onBlurResult
         )
     }
@@ -468,7 +469,7 @@ abstract class ImageProcessor(
             else -> Unit
         }
 
-        val distanceOk = !USE_YOLO_DISTANCE || fingerDistanceTracker.isGoodAndStable()
+        val distanceOk = isAtRightDistance()
 
         val passed = if (strategyConfig.useRollingConfidence) {
             blurRunner.isConfident() && fingerRunner.isConfident() &&
@@ -543,11 +544,11 @@ abstract class ImageProcessor(
     // ---------- Other loop bodies ----------
 
     private fun onBlurResult(frame: CameraFrame, confidence: Float, passed: Boolean) {
-        if (fingerRunner.passed) {
-            val current = bestStage1Frame.get()
-            if (current == null || confidence > current.stage1BlurConfidence) {
-                bestStage1Frame.set(BestFrameCandidate(frame, confidence))
-            }
+        // Only a sharp frame at the right distance may join Stage 2 as the extra candidate.
+        if (!passed || !fingerRunner.passed || !isAtRightDistance()) return
+        val current = bestStage1Frame.get()
+        if (current == null || confidence > current.stage1BlurConfidence) {
+            bestStage1Frame.set(BestFrameCandidate(frame, confidence))
         }
     }
 
@@ -612,6 +613,10 @@ abstract class ImageProcessor(
     }
 
     // ---------- Private helpers ----------
+
+    /** True when the distance check is off, or YOLO says the finger is at the right distance. */
+    private fun isAtRightDistance(): Boolean =
+        !USE_YOLO_DISTANCE || fingerDistanceTracker.isGoodAndStable()
 
     private fun recordFingerBox(box: RectF?, frameTime: Long) {
         synchronized(recentFingerBoxes) {

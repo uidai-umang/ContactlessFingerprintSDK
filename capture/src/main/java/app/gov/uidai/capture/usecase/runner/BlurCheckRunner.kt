@@ -26,13 +26,14 @@ class BlurCheckRunner(
     private val provider: ImageProcessor.Provider,
     private val preferenceStore: PreferenceStore,
     private val fingerBoxFor: (CameraFrame) -> RectF?,
+    private val isAtRightDistance: () -> Boolean,
     private val onBlurResult: (frame: CameraFrame, confidence: Float, passed: Boolean) -> Unit
 ) {
     companion object {
         private const val TAG = "BlurCheckRunner"
     }
 
-    private val confidence = RollingConfidence(windowSize = 5, requiredPassRate = 0.7f)
+    private val confidence = RollingConfidence(windowSize = 5, requiredPassRate = 0.8f)
 
     // Laplacian score = fingertip ridge/grain ratio: sharp 0.25+, blurry <= 0.18 (Vivo, 08-Dec).
     private val laplacianGate =
@@ -97,6 +98,9 @@ class BlurCheckRunner(
         val lap = loopScope.async(Dispatchers.Default) {
             runCheck("Laplacian", laplacianBlur, laplacianInput, laplacianGate)
         }
+
+        // DenseNet is only reliable near the working distance: too far/close blurry fingers scored up to 0.98.
+        if (!isAtRightDistance()) return lap.await()
 
         // Skip DenseNet if the previous frame's call is still running, otherwise calls pile up.
         if (!densenetBusy.compareAndSet(false, true)) return lap.await()
