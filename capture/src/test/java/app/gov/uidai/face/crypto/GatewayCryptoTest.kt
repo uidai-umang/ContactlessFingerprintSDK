@@ -12,6 +12,8 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.OAEPParameterSpec
 import javax.crypto.spec.PSource
 import javax.crypto.spec.SecretKeySpec
+import java.security.interfaces.RSAPublicKey
+import org.junit.Assert.assertTrue
 
 class GatewayCryptoTest {
 
@@ -49,8 +51,12 @@ class GatewayCryptoTest {
             doFinal(key)
         }
         val meta = PayloadMetadata(
-            sessionKey = GatewayCrypto.b64(wrapped), iv = GatewayCrypto.b64(iv),
-            hmac = GatewayCrypto.b64(gcm(GatewayCrypto.sha256(plain))), thumbprint = ""
+            keyAlg = "RSA_OAEP",
+            encAlg = "AES_256_GCM",
+            sessionKey = GatewayCrypto.b64(wrapped),
+            iv = GatewayCrypto.b64(iv),
+            hmac = GatewayCrypto.b64(gcm(GatewayCrypto.sha256(plain))),
+            thumbprint = ""
         )
         val env = EnvelopeCipher(FaceConfig(staging = true)) { kp.private }
         assertArrayEquals(plain, env.open(GatewayCrypto.b64(gcm(plain)), meta))
@@ -59,5 +65,22 @@ class GatewayCryptoTest {
     @Test fun embeddingLength() {
         val bytes = GatewayCrypto.unb64(EmbeddingEncoder.encode(FloatArray(512)))
         assertEquals(64 + 2048, bytes.size)
+    }
+
+    @Test fun base64DefaultMatchesAndroidShape() {
+        val s = GatewayCrypto.b64Default(ByteArray(200) { it.toByte() })
+        assertTrue(s.endsWith("\n"))
+        assertTrue(s.trimEnd('\n').split("\n").all { it.length <= 76 })
+        assertArrayEquals(ByteArray(200) { it.toByte() }, GatewayCrypto.unb64(s))
+    }
+
+    @Test fun headerCertificateIs256PlusExponent() {
+        val kp = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val bytes = GatewayCrypto.unb64(GatewayCrypto.headerCertificate(kp.public as RSAPublicKey))
+        assertEquals(256 + 3, bytes.size)   // modulus without sign byte + 0x010001
+    }
+
+    @Test fun cryptoTimestampIs19Chars() {
+        assertEquals(19, GatewayCrypto.cryptoTimestamp().length)
     }
 }

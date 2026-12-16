@@ -3,11 +3,17 @@ package app.gov.uidai.face.crypto
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
+import java.math.BigInteger
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
+import java.security.cert.X509Certificate
+import java.security.interfaces.RSAPublicKey
+import java.util.Calendar
+import java.util.Date
 import javax.inject.Inject
 import javax.inject.Singleton
+import javax.security.auth.x500.X500Principal
 
 @Singleton
 class GatewayKeyStore @Inject constructor() {
@@ -16,29 +22,33 @@ class GatewayKeyStore @Inject constructor() {
 
     fun hasKey(): Boolean = ks().containsAlias(ALIAS)
 
-    // TODO confirm whether Mitra sets an attestation challenge.
-    fun ensureKey(attestationChallenge: ByteArray? = null) {
+    /** Call off the main thread (StrongBox keygen is slow). */
+    fun ensureKey() {
         if (hasKey()) return
         try {
-            generate(attestationChallenge, strongBox = true)
+            generate(strongBox = true)
         } catch (e: StrongBoxUnavailableException) {
-            generate(attestationChallenge, strongBox = false)
+            generate(strongBox = false)
         }
     }
 
-    private fun generate(challenge: ByteArray?, strongBox: Boolean) {
+    private fun generate(strongBox: Boolean) {
+        val now = Date()
         val spec = KeyGenParameterSpec.Builder(
             ALIAS,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT or
-                    KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT or KeyProperties.PURPOSE_SIGN
         )
             .setKeySize(2048)
-            .setDigests(KeyProperties.DIGEST_SHA256)
+            .setBlockModes(KeyProperties.BLOCK_MODE_ECB)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_OAEP)
             .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1)
-            .setBlockModes(KeyProperties.BLOCK_MODE_ECB)
+            .setDigests(KeyProperties.DIGEST_SHA256)
+            .setCertificateSubject(X500Principal("CN=$ALIAS"))
+            .setCertificateSerialNumber(BigInteger.ONE)
+            .setCertificateNotBefore(now)
+            .setCertificateNotAfter(Calendar.getInstance().apply { add(Calendar.YEAR, 1) }.time)
+            .setAttestationChallenge(ATTESTATION_CHALLENGE.toByteArray())
             .setIsStrongBoxBacked(strongBox)
-            .apply { challenge?.let { setAttestationChallenge(it) } }
             .build()
         KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, PROVIDER).run {
             initialize(spec)
@@ -49,15 +59,21 @@ class GatewayKeyStore @Inject constructor() {
     fun privateKey(): PrivateKey =
         ks().getKey(ALIAS, null) as? PrivateKey ?: error("Key $ALIAS missing")
 
-    // TODO confirm Mitra CertificateUtils.getCertificate format (DER b64 vs PEM).
-    fun leafCertificateB64(): String =
-        GatewayCrypto.b64(ks().getCertificate(ALIAS)?.encoded ?: error("Key $ALIAS missing"))
+    /** header.certificate */
+    fun headerCertificate(): String {
+        val cert = ks().getCertificate(ALIAS) as? X509Certificate ?: error("Key $ALIAS missing")
+        return GatewayCrypto.headerCertificate(cert.publicKey as RSAPublicKey)
+    }
 
-    fun certificateChainB64(): List<String> =
-        (ks().getCertificateChain(ALIAS) ?: error("Key $ALIAS missing")).map { GatewayCrypto.b64(it.encoded) }
+    /** NONCE certificateChain */
+    fun certificateChain(): String {
+        val chain = ks().getCertificateChain(ALIAS) ?: error("Key $ALIAS missing")
+        return GatewayCrypto.certificateChain(chain.map { it as X509Certificate })
+    }
 
     companion object {
         const val ALIAS = "aadhaarMitra"
         private const val PROVIDER = "AndroidKeyStore"
+        private const val ATTESTATION_CHALLENGE = "This is Genuine mAadhaar"
     }
 }

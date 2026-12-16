@@ -9,5 +9,5 @@ enum class GatewayAction(val value: String, val grant: Grant) {
     TOKEN_UPGRADE("TOKENUPGRADE", Grant.SESSION),
     FACE_RD_TELEMETRY("FACERDTELEMETRY", Grant.SESSION),
     CREATE_PID("CREATEPID", Grant.SESSION_L1),
-    AUTH_REFRESH("AUTH_REFRESH", Grant.REFRESH_L1)
+    AUTH_REFRESH("REFRESHTOKEN", Grant.REFRESH_L1)
 }

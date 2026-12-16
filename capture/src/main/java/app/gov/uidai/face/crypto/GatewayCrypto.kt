@@ -7,9 +7,11 @@ import java.security.PublicKey
 import java.security.SecureRandom
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
+import java.security.interfaces.RSAPublicKey
 import java.security.spec.MGF1ParameterSpec
 import java.text.SimpleDateFormat
 import java.util.Base64
+import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import javax.crypto.Cipher
@@ -25,11 +27,21 @@ object GatewayCrypto {
     private const val IV_LEN = 12
     private const val AAD_LEN = 16
 
-    // == android Base64.NO_WRAP. If Mitra's toBase64() is DEFAULT, change only this line.
+    /** = Mitra toBase64() (android Base64.NO_WRAP). */
     fun b64(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
 
-    // Accepts both NO_WRAP and DEFAULT (ignores line breaks).
+    /** = android Base64.DEFAULT: 76-char lines joined by "\n", trailing "\n". */
+    fun b64Default(bytes: ByteArray): String {
+        if (bytes.isEmpty()) return ""
+        return Base64.getEncoder().encodeToString(bytes).chunked(76).joinToString("\n", postfix = "\n")
+    }
+
+    /** Accepts NO_WRAP and DEFAULT. */
     fun unb64(s: String): ByteArray = Base64.getMimeDecoder().decode(s)
+
+    /** Mitra formatToISO8601DateFormat(): device default zone, no suffix, 19 chars. */
+    fun cryptoTimestamp(date: Date = Date()): String =
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.ENGLISH).format(date)
 
     private val random = SecureRandom()
 
@@ -44,7 +56,6 @@ object GatewayCrypto {
     fun ivOf(ts: String): ByteArray = tsBytes(ts).let { it.copyOfRange(it.size - IV_LEN, it.size) }
     private fun aadOf(ts: String): ByteArray = tsBytes(ts).let { it.copyOfRange(it.size - AAD_LEN, it.size) }
 
-    /** = Mitra gcmEncryption(...).third : ciphertext || tag, no ts prefix. */
     fun gcmEncrypt(key: ByteArray, data: ByteArray, ts: String, useAad: Boolean): ByteArray {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_BITS, ivOf(ts)))
@@ -59,7 +70,6 @@ object GatewayCrypto {
         return c.doFinal(data)
     }
 
-    /** Mitra encryptUsingPublicKey: OAEP SHA-256, MGF1-SHA256, label = IV. */
     fun wrapSessionKey(sessionKey: ByteArray, ts: String, publicKey: PublicKey): ByteArray {
         val spec = OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, PSource.PSpecified(ivOf(ts)))
         val c = Cipher.getInstance("RSA/ECB/OAEPPadding")
@@ -67,7 +77,6 @@ object GatewayCrypto {
         return c.doFinal(sessionKey)
     }
 
-    /** Mitra response unwrap: OAEP SHA-256, MGF1-SHA1, empty label. Do not change to SHA256. */
     fun unwrapSessionKey(wrapped: ByteArray, privateKey: Key): ByteArray {
         val spec = OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT)
         val c = Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding")
@@ -77,7 +86,6 @@ object GatewayCrypto {
 
     fun sha256(data: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(data)
 
-    /** Mitra getCertificateIdentifier: notAfter as yyyyMMdd GMT. */
     fun certificateIdentifier(cert: X509Certificate): String =
         SimpleDateFormat("yyyyMMdd", Locale.US)
             .apply { timeZone = TimeZone.getTimeZone("GMT") }
@@ -86,4 +94,20 @@ object GatewayCrypto {
     fun parseCert(pem: String): X509Certificate =
         CertificateFactory.getInstance("X.509")
             .generateCertificate(ByteArrayInputStream(pem.trim().toByteArray())) as X509Certificate
+
+    /** Mitra CertificateUtils.getCertificate: DEFAULT-b64( modulus[1..] || exponent ). */
+    fun headerCertificate(publicKey: RSAPublicKey): String {
+        val modulus = publicKey.modulus.toByteArray()
+        require(modulus.isNotEmpty()) { "Modulus byte array is empty" }
+        val exponent = publicKey.publicExponent.toByteArray()
+        return b64Default(modulus.copyOfRange(1, modulus.size) + exponent)
+    }
+
+    /** Mitra CertificateUtils.getCertificateChain: DEFAULT-b64( PEM certs joined by "\n" ). */
+    fun certificateChain(chain: List<X509Certificate>): String {
+        val pem = chain.joinToString("\n") {
+            "-----BEGIN CERTIFICATE-----\n${b64(it.encoded)}\n-----END CERTIFICATE-----"
+        }
+        return b64Default(pem.toByteArray())
+    }
 }

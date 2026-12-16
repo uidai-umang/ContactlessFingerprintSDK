@@ -1,6 +1,7 @@
 package app.gov.uidai.face.network
 
 import app.gov.uidai.face.crypto.EnvelopeCipher
+import app.gov.uidai.face.crypto.GatewayCrypto
 import app.gov.uidai.face.crypto.GatewayKeyStore
 import java.util.UUID
 
@@ -10,19 +11,15 @@ class GatewayRequestFactory(
     private val envelope: EnvelopeCipher
 ) {
 
-    /**
-     * ONE string for header.timestamp AND the crypto ts. Must be >= 16 chars.
-     * TODO: copy exactly what Mitra passes into encryptRequestData(data, timestamp).
-     */
-    fun timestamp(): String = TODO("Match Mitra's timestamp string")
-
+    /** Encrypted actions. Crypto ts = ISO string; header ts = epoch ms (separate, as in Mitra). */
     fun encrypted(action: GatewayAction, plain: ByteArray): ProcessRequest {
-        val ts = timestamp()
-        val sealed = envelope.seal(plain, ts)
+        val sealed = envelope.seal(plain, GatewayCrypto.cryptoTimestamp())
         return ProcessRequest(
-            header = header(action, ts),
+            header = header(action),
             payload = RequestPayload(
                 metadata = PayloadMetadata(
+                    keyAlg = "RSA_OAEP",
+                    encAlg = "AES_256_GCM",
                     sessionKey = sealed.sessionKey,
                     iv = sealed.iv,
                     hmac = sealed.hmac,
@@ -33,15 +30,15 @@ class GatewayRequestFactory(
         )
     }
 
-    // NONCE. TODO: payload encoding (proto vs JSON) from Mitra.
-    fun unencrypted(action: GatewayAction, data: String): ProcessRequest =
-        ProcessRequest(header(action, timestamp()), RequestPayload(metadata = null, data = data))
+    /** NONCE: protobuf bytes -> Base64.DEFAULT, all-empty metadata. */
+    fun plain(action: GatewayAction, plain: ByteArray): ProcessRequest =
+        ProcessRequest(header(action), RequestPayload(PayloadMetadata.EMPTY, GatewayCrypto.b64Default(plain)))
 
-    private fun header(action: GatewayAction, ts: String) = RequestHeader(
+    private fun header(action: GatewayAction) = RequestHeader(
         action = action.value,
         deviceId = deviceIdProvider.deviceId,
         messageId = UUID.randomUUID().toString(),
-        timestamp = ts,
-        certificate = keyStore.leafCertificateB64()
+        timestamp = System.currentTimeMillis().toString(),
+        certificate = keyStore.headerCertificate()
     )
 }

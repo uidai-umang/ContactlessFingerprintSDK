@@ -9,6 +9,7 @@ plugins {
     alias(libs.plugins.navigation.safeargs) apply false
     alias(libs.plugins.kotlin.ksp) apply false
     alias(libs.plugins.kotlin.compose) apply false
+    alias(libs.plugins.protobuf) apply false
 }
 
 allprojects {

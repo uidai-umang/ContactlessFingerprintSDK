@@ -55,6 +55,8 @@
 -keep class app.gov.uidai.capture.utils.nativelib.** { *; }
 -keep class dev.keiji.jp2.** { *; }
 
+-keep class app.gov.uidai.face.proto.** { *; }
+
 # ── MediaPipe / TFLite (JNI + protobuf reflection) ──────────
 -keep class com.google.mediapipe.** { *; }
 -keep class com.google.protobuf.** { *; }

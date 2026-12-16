@@ -1,0 +1,147 @@
+syntax="proto3";
+package com.uidai.andromeda.v1.common;
+
+option java_package = "app.gov.uidai.face.proto";
+option java_multiple_files = false;
+
+option go_package = "ac-gateway/apicommon";
+
+// Operations available
+enum Action{
+    NONCE = 0;              // Key exchange
+    DEVICEREGISTRATION = 1; // Register Device
+    FACEAUTH = 2;           // Face auth FOR VC SHARE (NOT TO UPGRADE TOKEN)
+    SESSIONTOKEN = 3;       // Request session token
+    REFRESHTOKEN = 4;       // Refresh session token
+    VCDOWNLOAD = 5;         // Download verifiable credentials to device
+    CONSENTCREATE = 6;      // Consent give/create request
+    CONSENTREVOKE = 7;      // Consent revoke request
+    CONSENTHISTORY = 8;     // Request Consent history
+    INTENTSIGVERIFY = 9;    // Verify intent call signature
+    BIOLOCKSTATUS = 10;     // Get profile bio lock status
+    BIOLOCKUNLOCK = 11;     // Lock/Unlock biometrics
+    AUTHHISTORYPOLL = 12;   // Authentication history poll
+    AUTHEVENTPUSH = 13;     // Auth Event Push
+    GETSECUREQR = 14;       // Get Secure QR
+    CREATEPID = 15;         // Create PID
+    PROFILEADDITION = 16;   // Adds a new UID to the token after verification.
+    PROFILEREMOVE = 17;     // Removes a UID from the token after profile deletion.
+    DEVICESTATUS = 18;      // Get all profile status linked to that device
+    TOKENUPGRADE = 19;      // TO GET LOA2 TOKEN USING FACE AUTH
+    FACERDTELEMETRY = 20;   // Send telemetry to facerd service
+    EAADHAAR = 21;          // Download Eaadhaar
+    GETUSERPREFERENCE = 22; // GetUser Prefernce
+    LOCKAADHAAR = 23;
+    UNLOCKAADHAAR = 24;
+    LOCKBIO = 25;
+    UNLOCKBIO = 26;
+    UNLOCKBIOTEMP = 27;
+    NONCE_V2 = 28;
+    DEVICEREGISTRATION_V2 = 29;
+    SSUPFETCHHISTORY = 30;             // Fetch user demographic data
+    SSUPCREATESRN = 31;               // Create new SRN
+    SSUPUPDATEADDRESSDATA = 32;       // Add/update address data
+    SSUPCONFIRMUSERCONSENT = 33;      // Accept user consent before payment
+    SSUPPAYMENTINITIATE = 34;         // Initiate payment
+    SSUPSETPAYMENTPENDING = 35;       // Update status to PAYMENT_PENDING
+    SSUPSAVEANDVERIFYPAYMENT = 36;    // Save and verify payment after success,should be only called if payment is successfull
+    SSUPDOWNLOADACKNOWLEDGEMENT = 37; // Download acknowledgement slip, should be only call if payment is successfull
+    SSUPPINCODE = 38;
+    SSUPSUPPORTINGDOCS = 39;
+    DEVICEREGISTRATION_V3 = 40;
+    PROFILEADDITION_V2 = 41;
+    SSUPCANCELREQUEST = 42;
+    SSUPFETCHPROFILE = 43;
+    SSUPVALIDATEHOFDETAILS = 44;
+    SSUPHOFAPPROVE = 45;
+    SSUPHOFFETCHSRNHISTORY = 46;
+    DOCEXTRACT = 47;
+    SSUPFACEAUTH = 48;
+    GENERATE_GENERICOTP = 49;
+    MATCH_GENERICOTP = 50;
+    SSUPMOBILEUPDATEUSERCONSENT = 51;
+    SSUPMOBILEUPDATEADDDATA = 52;  //add updated mobile details
+    PROFILEHINT = 53;
+    GETNONCEVC = 54;
+    GETVC = 55;
+    DOWNLOADEKYC = 56;
+    FACELIVENESS = 57;
+    SSUPSUBMITEMAILUPDATE = 58;
+    SSUPPAYUGENERATEHASH = 59;
+    DOCEXTRACT_COMPONENTS = 60;
+    QCDOCUPLOAD = 61;
+    QCDOCSUBMIT = 62;
+    QCDOCENQUIRY = 63;
+    SSUPPAYUPAYMENTDETAILS = 64;
+    AADUPDATEHISTORY = 65;
+    AADUPDATEDETAILS = 66;
+    AADUPDATESTATUS = 67;
+    GETTOTPSECRET = 68;
+    DEVICEVERIFY = 72;   // Device verification with attestation and OTP session creation
+}
+
+// DeviceOS
+enum DeviceOS {
+    ANDROID = 0;
+    IOS = 1;
+}
+
+// Asymmetric key encryption algorithm for secure key exchange (public key type)
+enum KeyAlgorithm {
+  RSA_OAEP = 0;     // RSA-OAEP
+  ECDH_ES = 1;      // Elliptic Curve
+}
+
+//Symmetric encryption algorithms for payload encryption
+enum SymmetricAlgorithm{
+    UNSPECIFIED = 0;
+    AES_256_CBC = 1;
+    AES_256_GCM = 2;
+    AES_128_CBC = 3;
+    AES_128_GCM = 4;
+}
+
+message DSHeader {
+    Action action = 1;
+    string appId = 2;
+    string publicKey = 3;
+    string langCode = 5;
+    string deviceId = 6;
+    string sessionToken = 7;
+    string txnId = 8;
+}
+
+message Error {
+    string code = 1;
+    string message = 2;
+    string messageLocal = 3;
+    AuthChallengeSequence pendingAuth = 4;
+}
+
+enum AuthMethod {
+    NOAUTH = 0;
+    OTP = 1;
+    OTP_HOF = 2;
+    FACE = 3;
+    FACE_HOF = 4;
+    TOTP = 5;
+}
+
+message AuthChallenge {
+    string txnid = 1;
+    AuthMethod method = 2;
+}
+
+message AuthChallengeSequence {
+    repeated AuthChallenge challenges = 1;
+}
+
+message AuthCapture {
+    string txnid = 1;
+    AuthMethod method = 2;
+    string data = 3; // e.g., captured face image, OTP value, etc.
+}
+
+message AuthCaptureSequence {
+    repeated AuthCapture captures = 1;
+}

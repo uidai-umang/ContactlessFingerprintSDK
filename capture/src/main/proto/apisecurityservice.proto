@@ -1,0 +1,285 @@
+syntax = "proto3";
+package com.uidai.andromeda.v1.security;
+
+option java_package = "app.gov.uidai.face.proto";
+option java_multiple_files = false;
+
+import "apicommon.proto";
+message NonceRequest {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    NonceRequestPayload payload = 2;
+}
+
+message NonceRequestPayload {
+    string deviceId = 1;
+    string timestamp = 2;
+    com.uidai.andromeda.v1.common.DeviceOS deviceOS = 3;
+    string certificateChain = 4;
+    string uid = 5;
+    string vid = 6;
+    bool wantVmn = 7;
+}
+
+message NonceResponse {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    NonceResponsePayload payload = 2;
+}
+
+message NonceResponsePayload {
+    string nonce = 1;
+    string sut = 2;
+    string tokenType = 3;
+    string vmn = 4;
+}
+
+message SessionTokenRequest {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    SessionTokenRequestPayload payload = 2;
+}
+
+message SessionTokenRequestPayload {
+    string deviceId = 1;
+    string deviceSSK = 2;
+    string fcmToken = 3;
+    string nonce = 4;
+    com.uidai.andromeda.v1.common.KeyAlgorithm keyAlg = 5;
+    string publicKey = 6;
+    string timestamp = 7;
+    string uid = 8;
+    string versionDetail = 9;
+    string playIntegrityResponse = 10;
+    string appAttestation = 11;
+    com.uidai.andromeda.v1.common.DeviceOS deviceOS = 12;
+    string otp = 13;
+    string vid = 14;
+    string pidRequest = 15;
+    bool isMinor = 16;
+    string otpTxnId = 17;
+}
+
+message SessionTokenResponse {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    SessionTokenResponsePayload payload = 2;
+}
+
+message SessionTokenResponsePayload {
+    string sessionToken = 1;
+    string refreshToken = 2;
+    string tokenType = 3;
+    string modelDecryptionKey = 4;
+    string modelDecryptionIv = 5;
+    string uid = 6;
+}
+
+message DeviceVerifyRequest {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    DeviceVerifyRequestPayload payload = 2;
+}
+
+message DeviceVerifyRequestPayload {
+    string deviceId = 1;
+    string deviceSSK = 2;
+    string fcmToken = 3;
+    string nonce = 4;
+    com.uidai.andromeda.v1.common.KeyAlgorithm keyAlg = 5;
+    string publicKey = 6;
+    string timestamp = 7;
+    string uid = 8;
+    string versionDetail = 9;
+    string playIntegrityResponse = 10;
+    string appAttestation = 11;
+    com.uidai.andromeda.v1.common.DeviceOS deviceOS = 12;
+    string mobileNumber = 13;
+    string vid = 14;
+    string pidRequest = 15;
+}
+
+message DeviceVerifyResponse {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    DeviceVerifyResponsePayload payload = 2;
+}
+
+message DeviceVerifyResponsePayload {
+    string status = 1;
+    string txnId = 2;
+}
+
+message TokenUpgradeRequest {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    TokenUpgradeRequestPayload payload = 2;
+}
+
+message TokenUpgradeResponse {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    TokenUpgradeResponsePayload payload = 2;
+}
+
+message TokenUpgradeResponsePayload {
+    string sessionToken = 1;
+    string refreshToken = 2;
+    string tokenType = 3;
+    string uid = 4;
+}
+
+message TokenUpgradeRequestPayload {
+    string uid = 1;
+    string deviceId = 2;
+    string pidRequest = 3;
+    string vid = 4;
+    bool isMinor = 5;
+}
+
+message FaceAuthRequest {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    FaceAuthRequestPayload payload = 2;
+}
+
+message FaceAuthResponse {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    FaceAuthResponsePayload payload = 2;
+}
+
+message FaceAuthResponsePayload {
+    bool status = 1;
+}
+
+message FaceAuthRequestPayload {
+    string uid = 1;
+    string deviceId = 2;
+    string pidRequest = 3;
+}
+
+message IntentVerifyRequest {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    IntentVerifyRequestPayload payload = 2;
+}
+
+message IntentVerifyRequestPayload {
+    string auaCode = 1;     // aua requested VC
+    string message = 2;     // tobe checked signature of
+    string signature = 3;   // signature of message
+}
+
+message IntentVerifyResponse {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    IntentVerifyResponsePayload payload = 2;
+}
+
+message IntentVerifyResponsePayload {
+    string status = 1;
+}
+
+message TokenRenewalRequest {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    TokenRenewalRequestPayload payload = 2;
+}
+
+message TokenRenewalRequestPayload {
+    string uid = 1;
+    string deviceId = 2;
+}
+
+message TokenRenewalResponse {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    TokenRenewalResponsePayload payload = 2;
+}
+
+message TokenRenewalResponsePayload {
+    string sessionToken = 1;
+    string refreshToken = 2;
+    string tokenType = 3;
+}
+
+message ProfileRemoveRequest {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    ProfileRemoveRequestPayload payload = 2;
+}
+
+message ProfileRemoveResponse {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    ProfileRemoveResponsePayload payload = 2;
+}
+
+message GenerateGenericOTPRequest {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    GenerateGenericOTPRequestPayload payload = 2;
+}
+
+message GenerateGenericOTPResponse {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    GenerateGenericOTPResponsePayload payload = 2;
+}
+
+message MatchGenericOTPRequest {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    MatchGenericOTPRequestPayload payload = 2;
+}
+
+message MatchGenericOTPResponse {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    MatchGenericOTPResponsePayload payload = 2;
+}
+
+
+message ProfileRemoveRequestPayload {
+    string uid = 1;
+    string deviceId = 2;
+}
+
+message ProfileRemoveResponsePayload{
+    string sessionToken = 1;
+    string refreshToken = 2;
+    string tokenType = 3;
+}
+
+message SSUPFaceAuthRequest {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    SSUPFaceAuthRequestPayload payload = 2;
+}
+
+message SSUPFaceAuthResponse {
+    com.uidai.andromeda.v1.common.DSHeader header = 1;
+    SSUPFaceAuthResponsePayload payload = 2;
+}
+
+message SSUPFaceAuthRequestPayload {
+    string uid = 1;
+    string deviceId = 2;
+    string pidRequest = 3;
+    string srn = 4;
+}
+
+message SSUPFaceAuthResponsePayload {
+    bool status = 1;
+}
+message GenerateGenericOTPRequestPayload{
+    string mobileNumber = 1;
+    string deviceId = 2;
+}
+message GenerateGenericOTPResponsePayload{
+    string txnId = 1;
+    string mobileNumber = 2;
+}
+
+message MatchGenericOTPRequestPayload{
+    string mobileNumber = 1;
+    string txnId = 2;
+    string otp = 3;
+    string deviceId= 4;
+}
+message MatchGenericOTPResponsePayload{
+    bool matched = 1;
+}
+
+service SecurityService {
+    rpc getNonce (NonceRequest) returns (NonceResponse);
+    rpc getSessionToken (SessionTokenRequest) returns (SessionTokenResponse);
+    rpc getUpgradedToken (TokenUpgradeRequest) returns (TokenUpgradeResponse);
+    rpc doFaceAuth(FaceAuthRequest) returns (FaceAuthResponse);
+    rpc verifyIntentSignature(IntentVerifyRequest) returns (IntentVerifyResponse);
+    rpc tokenRenewal(TokenRenewalRequest) returns (TokenRenewalResponse);
+    rpc removeProfile(ProfileRemoveRequest) returns (ProfileRemoveResponse);
+    rpc doSSUPFaceAuth(SSUPFaceAuthRequest) returns (SSUPFaceAuthResponse);
+    rpc generateGenericOTP(GenerateGenericOTPRequest)returns (GenerateGenericOTPResponse);
+    rpc matchGenericOTP(MatchGenericOTPRequest)returns (MatchGenericOTPResponse);
+}

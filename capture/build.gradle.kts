@@ -1,5 +1,6 @@
 import com.android.build.api.variant.BuildConfigField
 import java.util.Properties
+import com.google.protobuf.gradle.id
 
 plugins {
     alias(libs.plugins.android.library)
@@ -8,6 +9,7 @@ plugins {
     alias(libs.plugins.navigation.safeargs)
     alias(libs.plugins.dagger.hilt)
     alias(libs.plugins.kotlin.ksp)
+    alias(libs.plugins.protobuf)
     id("maven-publish")
 }
 
@@ -55,6 +57,19 @@ android {
     publishing {
         singleVariant("release")
         singleVariant("debug")
+    }
+}
+
+protobuf {
+    protoc {
+        artifact = "com.google.protobuf:protoc:4.29.3"
+    }
+    generateProtoTasks {
+        all().forEach { task ->
+            task.builtins {
+                id("java")
+            }
+        }
     }
 }
 
@@ -195,6 +210,7 @@ dependencies {
     implementation(libs.lottie.compose)
 
     implementation(libs.androidx.security.crypto)
+    implementation(libs.protobuf.java)
 }
 
 afterEvaluate {

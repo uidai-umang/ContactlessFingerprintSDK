@@ -53,11 +53,16 @@ object FaceGatewayModule {
             .callTimeout(90, TimeUnit.SECONDS)
             .addInterceptor(GatewayHeaderInterceptor(deviceIdProvider, store))
             .certificatePinner(
-                CertificatePinner.Builder()
-                    // TODO Mitra's pins:
-                    // .add("pehchaanstage.uidai.gov.in", "sha256/....")
-                    // .add("operatormitra.uidai.gov.in", "sha256/....")
-                    .build()
+                CertificatePinner.Builder().apply {
+                    listOf("pehchaanstage.uidai.gov.in", "operatormitra.uidai.gov.in").forEach { host ->
+                        add(
+                            host,
+                            "sha256/KqkYYX5LYAYP7XGemqzbtPPIA8x7BS/BbOIcAXf3j2k=", // Sectigo OV R36
+                            "sha256/Douxi77vs4G+Ib/BogbTFymEYq0QSFXwSgVCaZcI09Q=", // Sectigo Root R46
+                            "sha256/x4QzPSC810K5/cMjb05Qm4k3Bw5zBn4lTdO/nEW/Td4="  // USERTrust RSA
+                        )
+                    }
+                }.build()
             )
             .build()
 
