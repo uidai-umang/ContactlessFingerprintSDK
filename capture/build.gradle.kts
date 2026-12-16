@@ -193,6 +193,8 @@ dependencies {
 
     // Lottie (slap hand-guide animation)
     implementation(libs.lottie.compose)
+
+    implementation(libs.androidx.security.crypto)
 }
 
 afterEvaluate {
