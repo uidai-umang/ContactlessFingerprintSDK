@@ -71,6 +71,12 @@ class GatewayKeyStore @Inject constructor() {
         return GatewayCrypto.certificateChain(chain.map { it as X509Certificate })
     }
 
+    /** DEVICEVERIFY / DEVICEREGISTRATION publicKey = Base64.DEFAULT( PEM of leaf cert ). */
+    fun publicKeyPem(): String {
+        val cert = ks().getCertificate(ALIAS) as? X509Certificate ?: error("Key $ALIAS missing")
+        return GatewayCrypto.b64Default(GatewayCrypto.pem(cert).toByteArray())
+    }
+
     companion object {
         const val ALIAS = "aadhaarMitra"
         private const val PROVIDER = "AndroidKeyStore"

@@ -103,11 +103,10 @@ object GatewayCrypto {
         return b64Default(modulus.copyOfRange(1, modulus.size) + exponent)
     }
 
+    fun pem(cert: X509Certificate): String =
+        "-----BEGIN CERTIFICATE-----\n${b64(cert.encoded)}\n-----END CERTIFICATE-----"
+
     /** Mitra CertificateUtils.getCertificateChain: DEFAULT-b64( PEM certs joined by "\n" ). */
-    fun certificateChain(chain: List<X509Certificate>): String {
-        val pem = chain.joinToString("\n") {
-            "-----BEGIN CERTIFICATE-----\n${b64(it.encoded)}\n-----END CERTIFICATE-----"
-        }
-        return b64Default(pem.toByteArray())
-    }
+    fun certificateChain(chain: List<X509Certificate>): String =
+        b64Default(chain.joinToString("\n") { pem(it) }.toByteArray())
 }

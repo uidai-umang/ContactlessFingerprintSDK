@@ -95,6 +95,15 @@ androidComponents {
     onVariants { variant ->
 //        val key = "BACKEND_URL_${variant.buildType.orEmpty().uppercase()}"
         val key = "BACKEND_URL"
+        listOf("FACE_TEST_UID", "FACE_TEST_MOBILE").forEach { key ->
+            variant.buildConfigFields?.put(
+                key,
+                providers.provider {
+                    val value = if (variant.buildType == "debug") localProperties.getProperty(key).orEmpty() else ""
+                    BuildConfigField("String", "\"$value\"", null)
+                }
+            )
+        }
         variant.buildConfigFields?.put(
             "BACKEND_URL",
             providers.provider {
@@ -222,6 +231,8 @@ dependencies {
 
     implementation(libs.androidx.security.crypto)
     implementation(libs.protobuf.javalite)
+    implementation(libs.play.integrity)
+    implementation(libs.play.services.auth.api.phone)
 }
 
 afterEvaluate {

@@ -30,6 +30,7 @@ class FaceSecureStore @Inject constructor(@ApplicationContext context: Context) 
     var refreshTokenL1: String? by pref("refreshTokenL1")
     var modelDecryptionKey: String? by pref("modelDecryptionKey")
     var modelDecryptionIv: String? by pref("modelDecryptionIv")
+    var uid: String? by pref("uid")
 
     val isRegistered: Boolean get() = sessionToken != null && modelDecryptionKey != null
 

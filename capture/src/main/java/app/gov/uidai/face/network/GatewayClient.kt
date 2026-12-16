@@ -14,7 +14,8 @@ sealed interface GatewayResult<out T> {
     data class Failure(
         val httpCode: Int?,
         val error: GatewayError?,
-        val cause: Throwable? = null
+        val cause: Throwable? = null,
+        val requestId: String? = null
     ) : GatewayResult<Nothing>
 }
 
@@ -57,7 +58,11 @@ class GatewayClient @Inject constructor(
                 val error = runCatching {
                     gson.fromJson(response.errorBody()?.string(), GatewayError::class.java)
                 }.getOrNull()
-                GatewayResult.Failure(response.code(), error)
+                GatewayResult.Failure(
+                    response.code(),
+                    error,
+                    requestId = response.headers()["X-Request-ID"] ?: response.raw().request.header("X-Request-ID")
+                )
             }
         } catch (e: CancellationException) {
             throw e
