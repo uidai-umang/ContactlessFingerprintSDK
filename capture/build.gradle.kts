@@ -58,6 +58,15 @@ android {
         singleVariant("release")
         singleVariant("debug")
     }
+
+    sourceSets {
+        getByName("debug") {
+            java.srcDir("build/generated/java/generateDebugProto/java")
+        }
+        getByName("release") {
+            java.srcDir("build/generated/java/generateReleaseProto/java")
+        }
+    }
 }
 
 protobuf {
@@ -67,7 +76,9 @@ protobuf {
     generateProtoTasks {
         all().forEach { task ->
             task.builtins {
-                id("java")
+                id("java") {
+                    option("lite")
+                }
             }
         }
     }
@@ -210,7 +221,7 @@ dependencies {
     implementation(libs.lottie.compose)
 
     implementation(libs.androidx.security.crypto)
-    implementation(libs.protobuf.java)
+    implementation(libs.protobuf.javalite)
 }
 
 afterEvaluate {
