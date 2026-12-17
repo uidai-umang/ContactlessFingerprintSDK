@@ -1,5 +1,11 @@
 package app.gov.uidai.registration.ui.dashboard
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.util.Log
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -29,11 +35,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.gov.uidai.face.capture.FaceCaptureContract
+import app.gov.uidai.face.capture.FaceCaptureInput
+import app.gov.uidai.face.capture.FaceCaptureResult
 import app.gov.uidai.registration.model.DashboardTab
 import app.gov.uidai.registration.model.DashboardUiState
 import app.gov.uidai.registration.ui.dashboard.components.BottomActionBar
@@ -44,6 +55,7 @@ import app.gov.uidai.registration.ui.dashboard.screens.DiversityTab
 import app.gov.uidai.registration.ui.dashboard.screens.FingersTab
 import app.gov.uidai.registration.ui.dashboard.screens.OverviewTab
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,6 +76,38 @@ fun DashboardRoute(
         pageCount = { DashboardTab.entries.size }
     )
     val scope = rememberCoroutineScope()
+
+    val context = LocalContext.current
+    val faceCaptureLauncher = rememberLauncherForActivityResult(
+        remember { FaceCaptureContract(context, viewModel.faceConfig) }
+    ) { result ->
+        // Sizes/flags only: never log the image, landmarks, UID or tokens.
+        val summary = when (result) {
+            is FaceCaptureResult.Captured -> "Captured imgLen=${result.imageBase64.length} " +
+                "landmarkLen=${result.landmarkJson.length} cameraUsed=${result.cameraUsed} " +
+                "faceRatio=${result.faceRatio} liveness=${result.livenessMessage}"
+            is FaceCaptureResult.Failed -> "Failed code=${result.code} msg=${result.message}"
+            else -> result.toString()
+        }
+        Log.d("FaceCap", summary)
+        Toast.makeText(context, "Face capture: ${result.javaClass.simpleName}", Toast.LENGTH_SHORT).show()
+    }
+    val launchFaceCapture = {
+        viewModel.prepareFaceCapture()
+        faceCaptureLauncher.launch(FaceCaptureInput(txnId = UUID.randomUUID().toString()))
+    }
+    val faceCameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) launchFaceCapture()
+        else Toast.makeText(context, "Camera permission is required", Toast.LENGTH_SHORT).show()
+    }
+    val onFaceCapture = {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        ) launchFaceCapture()
+        else faceCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+    }
 
     // Swipe -> update the selected tab once the page settles.
     LaunchedEffect(pagerState) {
@@ -170,7 +214,11 @@ fun DashboardRoute(
                 state = pagerState,
                 modifier = Modifier.weight(1f)
             ) { page ->
-                DashboardContent(tab = DashboardTab.entries[page], uiState = uiState)
+                DashboardContent(
+                    tab = DashboardTab.entries[page],
+                    uiState = uiState,
+                    onFaceCapture = onFaceCapture
+                )
             }
         }
 
@@ -193,11 +241,12 @@ fun DashboardRoute(
 }
 
 @Composable
-private fun DashboardContent(tab: DashboardTab, uiState: DashboardUiState) {
+private fun DashboardContent(tab: DashboardTab, uiState: DashboardUiState, onFaceCapture: () -> Unit) {
     when (tab) {
         DashboardTab.OVERVIEW -> OverviewTab(
             overview = uiState.overview,
-            isLoading = uiState.isOverviewLoading
+            isLoading = uiState.isOverviewLoading,
+            onFaceCapture = onFaceCapture
         )
 
         DashboardTab.DIVERSITY -> DiversityTab(

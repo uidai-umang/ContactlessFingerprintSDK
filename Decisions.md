@@ -1,5 +1,62 @@
 # Decisions
 
+## 2026-12-17 — Face capture: Mitra's prebuilt faceRdModule AAR behind a Dashboard button (capture only)
+
+**Decision:** Mitra's `faceRdModule-v-design-final.aar` is served as a
+local Maven artifact (`local-repo/com/uidai/facerd/1.0.0/facerd-1.0.0.aar`,
+`implementation("com.uidai:facerd:1.0.0@aar")`); `:capture` is a published
+library, so a plain `files(".aar")` dependency is not allowed.
+`app.gov.uidai.face.capture.FaceCaptureContract` launches
+`com.uidai.facedetection.FaceAuthPreviewActivity` with the same extras as
+Mitra's `beginCapture()` (AppVersion = `FaceConfig.MODEL_APP_VERSION`
+"1.0.0", Flavor = `FaceConfig.flavor`, Mitra's defaults for camera / AUA /
+FlowType) and maps 19800 / 100 / 101 / 102 / other to
+`Captured` / `Back` / `Backgrounded` / `Timeout` / `Failed`. The image is
+read from the AAR's own prefs (`keyFullImage`, CIPHER then PLAIN) and
+cleared in both modes before launch and after reading (Mitra never clears
+it). `FaceCaptureWindowGuard` adds FLAG_SECURE to the capture Activity.
+`ModelKeyStore` writes the liveness-model key/IV under the exact aliases
+the AAR's `CryptoUtils` reads (`shared_preferences_secrets`,
+`SecretKey1/<flavor>/v1.0.0`, `IVString1/v1.0.0`; checked in the AAR
+bytecode and Mitra's utility `CryptoUtils`). `deviceRegistration` saves
+there on success; debug builds can seed it from `FACE_MODEL_KEY` /
+`FACE_MODEL_IV` in local.properties. A "Face Capture" button on the
+Dashboard Overview tab asks for CAMERA, launches capture and logs only
+sizes / flags (`FaceCap`).
+
+**AAR runtime deps on Mitra code:** the AAR was compiled against Mitra's
+`:utility` and calls classes that are not in the AAR. Without them the
+build passes but `FaceAuthPreviewActivity` crashes on open. Added minimal
+copies of what it touches: root-package `AadhaarComposablesUtility.kt`
+(`AadhaarBack`, `PillStepper`; Mitra ships the same shim),
+`in.gov.uidai.pehchaan.utility.theme.AadhaarColors` (`AadhaarRed`,
+`SuccessGreen`), `in.gov.uidai.pehchaan.utility.R.color.BackgroundPrimary`
+(forwards to our `R.color.BackgroundPrimary`, #FFEBEBEB), and
+`drawable/button_camera_flip.png` (the AAR layout references it but does
+not contain it). `:app` sets `noCompress += "txt"` because the AAR opens
+`faceliveness_v4.0.0.txt` with `openFd` (Mitra does the same).
+
+**Why:** Get the official capture screen running in our SDK before
+building PID / embedding on top of it.
+
+**Removed:** nothing. **Kept:** fingerprint flow untouched; no OpenCV
+(the capture AAR does not use it); no Chucker / body logging on face
+code; existing CameraX 1.4.2 / Lottie 6.6.7 / TFLite 2.17.0 /
+security-crypto 1.1.0 (Mitra: CameraX 1.3.0 in :registration, Lottie
+6.6.3, LiteRT 1.4.0, security-crypto 1.1.0-alpha03). Added ML Kit
+face-detection 16.1.7 (Mitra's) and Guava 33.4.0-android.
+
+**Verified:** `:capture:compileDebugKotlin :app:assembleDebug` pass with
+`-x :capture:installDebugPythonRequirements` (chaquo.com pip mirror was
+unreachable that day, unrelated to this change; the step reused its
+previous output). Debug APK checked: merged manifest has
+`FaceAuthPreviewActivity` exported="false", `faceliveness_v4.0.0.txt` is
+stored uncompressed, the shim classes, AAR, ML Kit and Guava are in the
+dex. Not run on a device yet; release build (R8 on) not checked; no
+`FACE_MODEL_KEY` / `FACE_MODEL_IV` in local.properties yet.
+
+---
+
 ## 2026-10-22 — Capture flow: one Activity, capture loop owns the sequence and the upload
 
 **Decision:** Removed the Intent/ActivityResult hop into `CaptureActivity`.

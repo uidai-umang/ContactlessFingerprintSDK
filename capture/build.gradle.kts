@@ -95,7 +95,7 @@ androidComponents {
     onVariants { variant ->
 //        val key = "BACKEND_URL_${variant.buildType.orEmpty().uppercase()}"
         val key = "BACKEND_URL"
-        listOf("FACE_TEST_UID", "FACE_TEST_MOBILE").forEach { key ->
+        listOf("FACE_TEST_UID", "FACE_TEST_MOBILE", "FACE_MODEL_KEY", "FACE_MODEL_IV").forEach { key ->
             variant.buildConfigFields?.put(
                 key,
                 providers.provider {
@@ -233,6 +233,11 @@ dependencies {
     implementation(libs.protobuf.javalite)
     implementation(libs.play.integrity)
     implementation(libs.play.services.auth.api.phone)
+
+    // Face capture (Mitra faceRdModule AAR, served from /local-repo)
+    implementation("com.uidai:facerd:1.0.0@aar")
+    implementation(libs.mlkit.face.detection)
+    implementation(libs.guava)
 }
 
 afterEvaluate {

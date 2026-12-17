@@ -2,6 +2,9 @@ package app.gov.uidai.registration.ui.dashboard
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.gov.uidai.capture.BuildConfig
+import app.gov.uidai.face.capture.ModelKeyStore
+import app.gov.uidai.face.config.FaceConfig
 import app.gov.uidai.registration.data.remote.network.ApiResult
 import app.gov.uidai.registration.model.DashboardTab
 import app.gov.uidai.registration.model.DashboardUiState
@@ -16,7 +19,9 @@ import javax.inject.Inject
 
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
-    private val dashboardUseCase: DashboardUseCase
+    private val dashboardUseCase: DashboardUseCase,
+    val faceConfig: FaceConfig,
+    private val modelKeyStore: ModelKeyStore
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DashboardUiState())
@@ -151,6 +156,13 @@ class DashboardViewModel @Inject constructor(
 
     fun clearError() {
         _uiState.update { it.copy(error = null) }
+    }
+
+    /** Debug builds: seed the liveness-model key/IV from local.properties (empty in release). */
+    fun prepareFaceCapture() {
+        val key = BuildConfig.FACE_MODEL_KEY
+        val iv = BuildConfig.FACE_MODEL_IV
+        if (key.isNotBlank() && iv.isNotBlank()) modelKeyStore.save(key, iv)
     }
 }
 

@@ -1,6 +1,7 @@
 package app.gov.uidai.face.session
 
 import android.os.Build
+import app.gov.uidai.face.capture.ModelKeyStore
 import app.gov.uidai.face.crypto.GatewayKeyStore
 import app.gov.uidai.face.network.DeviceIdProvider
 import app.gov.uidai.face.network.GatewayAction
@@ -27,7 +28,8 @@ class FaceSessionRepository @Inject constructor(
     private val keyStore: GatewayKeyStore,
     private val deviceIdProvider: DeviceIdProvider,
     private val store: FaceSecureStore,
-    private val integrity: PlayIntegrityProvider
+    private val integrity: PlayIntegrityProvider,
+    private val modelKeyStore: ModelKeyStore
 ) {
     // Mitra: one integrity token per journey, reused for DEVICEVERIFY and DEVICEREGISTRATION
     private var integrityToken: String? = null
@@ -119,6 +121,8 @@ class FaceSessionRepository @Inject constructor(
             store.refreshToken = r.refreshToken
             store.modelDecryptionKey = r.modelDecryptionKey
             store.modelDecryptionIv = r.modelDecryptionIv
+            // Where faceRdModule's CryptoUtils reads them to decrypt the liveness model.
+            modelKeyStore.save(r.modelDecryptionKey, r.modelDecryptionIv)
             store.uid = uid
             integrityToken = null
             otpTxnId = null

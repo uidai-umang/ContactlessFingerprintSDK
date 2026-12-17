@@ -19,6 +19,12 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         gradlePluginPortal()
+        // UIDAI face-capture AAR (faceRdModule from Mitra). :capture is a published library,
+        // so a plain files(".aar") dependency is rejected; serve it as a local Maven artifact.
+        maven {
+            url = uri("${rootDir}/local-repo")
+            metadataSources { artifact() }
+        }
     }
 }
 
