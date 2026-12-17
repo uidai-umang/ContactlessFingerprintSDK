@@ -57,7 +57,8 @@ fun OverviewTab(
     overview: DashboardOverviewResponse?,
     isLoading: Boolean,
     onFaceCapture: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onFaceRegisterDebug: (() -> Unit)? = null
 ) {
     Column(
         modifier = modifier
@@ -67,7 +68,9 @@ fun OverviewTab(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Outside the overview==null early return so it works without the dashboard API.
-        FaceCaptureButton(onClick = onFaceCapture)
+        FaceCaptureButton(text = "Face Capture", onClick = onFaceCapture)
+        // Debug builds only (null in release).
+        onFaceRegisterDebug?.let { FaceCaptureButton(text = "Face Register (debug)", onClick = it) }
 
         if (isLoading && overview == null) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
@@ -179,7 +182,7 @@ fun OverviewTab(
 }
 
 @Composable
-private fun FaceCaptureButton(onClick: () -> Unit) {
+private fun FaceCaptureButton(text: String, onClick: () -> Unit) {
     Button(
         onClick = onClick,
         modifier = Modifier
@@ -193,7 +196,7 @@ private fun FaceCaptureButton(onClick: () -> Unit) {
     ) {
         Icon(imageVector = Icons.Default.Face, contentDescription = null)
         Spacer(modifier = Modifier.width(Spacing.S))
-        Text(text = "Face Capture", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(text = text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

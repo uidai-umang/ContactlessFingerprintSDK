@@ -1,4 +1,4 @@
-package app.gov.uidai.face.network
+package app.gov.uidai.face.data.remote.network
 
 import app.gov.uidai.face.config.FaceConfig
 import app.gov.uidai.face.crypto.GatewayCrypto

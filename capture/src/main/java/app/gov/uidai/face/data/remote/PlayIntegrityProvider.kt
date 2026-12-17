@@ -1,4 +1,4 @@
-package app.gov.uidai.face.session
+package app.gov.uidai.face.data.remote
 
 import android.content.Context
 import app.gov.uidai.face.config.FaceConfig

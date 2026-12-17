@@ -29,4 +29,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "ContactlessFingerSDK_SITA"
-include(":app", ":capture")
+include(":app", ":capture", ":facerd-compat")

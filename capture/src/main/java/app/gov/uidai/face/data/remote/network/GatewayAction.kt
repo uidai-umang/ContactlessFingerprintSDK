@@ -1,4 +1,4 @@
-package app.gov.uidai.face.network
+package app.gov.uidai.face.data.remote.network
 
 enum class Grant { NONE, SUT, SESSION, SESSION_L1, REFRESH_L1 }
 

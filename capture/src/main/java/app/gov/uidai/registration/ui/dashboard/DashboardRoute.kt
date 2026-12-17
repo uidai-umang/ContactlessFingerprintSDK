@@ -42,9 +42,13 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.gov.uidai.capture.BuildConfig
 import app.gov.uidai.face.capture.FaceCaptureContract
 import app.gov.uidai.face.capture.FaceCaptureInput
 import app.gov.uidai.face.capture.FaceCaptureResult
+import app.gov.uidai.face.ui.FaceRegistrationUiState
+import app.gov.uidai.face.ui.FaceRegistrationViewModel
+import app.gov.uidai.face.ui.rememberSmsOtpConsent
 import app.gov.uidai.registration.model.DashboardTab
 import app.gov.uidai.registration.model.DashboardUiState
 import app.gov.uidai.registration.ui.dashboard.components.BottomActionBar
@@ -108,6 +112,7 @@ fun DashboardRoute(
         ) launchFaceCapture()
         else faceCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
     }
+    val onFaceRegisterDebug = if (BuildConfig.DEBUG) rememberFaceRegisterDebug() else null
 
     // Swipe -> update the selected tab once the page settles.
     LaunchedEffect(pagerState) {
@@ -217,7 +222,8 @@ fun DashboardRoute(
                 DashboardContent(
                     tab = DashboardTab.entries[page],
                     uiState = uiState,
-                    onFaceCapture = onFaceCapture
+                    onFaceCapture = onFaceCapture,
+                    onFaceRegisterDebug = onFaceRegisterDebug
                 )
             }
         }
@@ -241,12 +247,18 @@ fun DashboardRoute(
 }
 
 @Composable
-private fun DashboardContent(tab: DashboardTab, uiState: DashboardUiState, onFaceCapture: () -> Unit) {
+private fun DashboardContent(
+    tab: DashboardTab,
+    uiState: DashboardUiState,
+    onFaceCapture: () -> Unit,
+    onFaceRegisterDebug: (() -> Unit)?
+) {
     when (tab) {
         DashboardTab.OVERVIEW -> OverviewTab(
             overview = uiState.overview,
             isLoading = uiState.isOverviewLoading,
-            onFaceCapture = onFaceCapture
+            onFaceCapture = onFaceCapture,
+            onFaceRegisterDebug = onFaceRegisterDebug
         )
 
         DashboardTab.DIVERSITY -> DiversityTab(
@@ -258,6 +270,50 @@ private fun DashboardContent(tab: DashboardTab, uiState: DashboardUiState, onFac
             fingers = uiState.fingers,
             isLoading = uiState.isFingersLoading
         )
+    }
+}
+
+/**
+ * DEBUG ONLY: NONCE -> DEVICEVERIFY -> (SMS consent) -> DEVICEREGISTRATION with FACE_TEST_UID /
+ * FACE_TEST_MOBILE from local.properties. Logs lengths / flags / codes / requestId only.
+ */
+@Composable
+private fun rememberFaceRegisterDebug(
+    viewModel: FaceRegistrationViewModel = hiltViewModel()
+): () -> Unit {
+    val context = LocalContext.current
+    val otpConsent = rememberSmsOtpConsent(
+        onOtp = viewModel::onOtpReceived,
+        onError = viewModel::onOtpError
+    )
+
+    LaunchedEffect(viewModel) {
+        viewModel.uiState.collect { state ->
+            val summary = when (state) {
+                FaceRegistrationUiState.Idle -> return@collect
+                FaceRegistrationUiState.SendingOtp -> "Sending OTP"
+                is FaceRegistrationUiState.AwaitingOtp -> "OTP sent txnLen=${state.otpTxnId.length}"
+                FaceRegistrationUiState.Registering -> "Registering"
+                is FaceRegistrationUiState.Registered -> "Registered modelKeys=${state.hasModelKeys}"
+                is FaceRegistrationUiState.Error -> "Error http=${state.code} reqId=${state.requestId}"
+            }
+            if (state is FaceRegistrationUiState.Error || state is FaceRegistrationUiState.Registered) {
+                otpConsent.stop()
+            }
+            Log.d("FaceReg", summary)
+            Toast.makeText(context, "Face register: $summary", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    return {
+        val uid = BuildConfig.FACE_TEST_UID
+        val mobile = BuildConfig.FACE_TEST_MOBILE
+        if (uid.isBlank() || mobile.isBlank()) {
+            Toast.makeText(context, "Set FACE_TEST_UID / FACE_TEST_MOBILE in local.properties", Toast.LENGTH_SHORT).show()
+        } else {
+            otpConsent.start()
+            viewModel.sendOtp(uid, mobile)
+        }
     }
 }
 

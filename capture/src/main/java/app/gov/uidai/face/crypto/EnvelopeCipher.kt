@@ -1,7 +1,7 @@
 package app.gov.uidai.face.crypto
 
 import app.gov.uidai.face.config.FaceConfig
-import app.gov.uidai.face.network.PayloadMetadata
+import app.gov.uidai.face.data.remote.network.PayloadMetadata
 import java.security.Key
 import java.security.MessageDigest
 

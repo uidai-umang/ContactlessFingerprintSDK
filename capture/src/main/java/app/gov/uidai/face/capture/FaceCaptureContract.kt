@@ -58,7 +58,10 @@ class FaceCaptureContract(
         RESULT_CAPTURED -> {
             val image = readImage()
             clearImage()
-            if (image.isEmpty()) {
+            // The AAR also returns 19800 when it fails to initialise (sendResultInException).
+            if (intent?.hasExtra(OCCURRED_EXCEPTION) == true) {
+                FaceCaptureResult.Failed(resultCode, "SDK init failed: ${intent.getStringExtra(OCCURRED_EXCEPTION)}")
+            } else if (image.isEmpty()) {
                 FaceCaptureResult.Failed(resultCode, "Empty image")
             } else {
                 FaceCaptureResult.Captured(
@@ -110,6 +113,7 @@ class FaceCaptureContract(
         const val CAMERA_USED = "CameraUsed"
         const val FACE_RATIO = "FaceRatio"
         const val ERROR_MESSAGE = "ErrorMessage"
+        const val OCCURRED_EXCEPTION = "occurred_exception"
 
         const val RESULT_CAPTURED = 19800
         const val RESULT_BACK = 100

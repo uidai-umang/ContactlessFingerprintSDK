@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Read by the faceRdModule AAR via in.gov.uidai.pehchaan.utility.R (value from Mitra). -->
-    <color name="BackgroundPrimary">#FFEBEBEB</color>
-</resources>

@@ -1,4 +1,4 @@
-package app.gov.uidai.face.network
+package app.gov.uidai.face.data.remote.network
 
 import com.google.gson.JsonElement
 
@@ -34,10 +34,11 @@ data class ProcessResponse(val header: JsonElement?, val payload: ResponsePayloa
 
 data class ResponsePayload(val metadata: PayloadMetadata?, val data: String?)
 
-/** Mitra AcgErrorResponse */
+/** Mitra AcgErrorResponse. [requestId] is our X-Request-ID, filled in by GatewayCaller (not in the body). */
 data class GatewayError(
     val code: String?,
     val message: String?,
     val messageLocal: String?,
-    val pendingAuth: JsonElement?
+    val pendingAuth: JsonElement?,
+    @Transient val requestId: String? = null
 )

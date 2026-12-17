@@ -1,5 +1,58 @@
 # Decisions
 
+## 2026-12-17 — Face auth API moved to the repo's Clean MVVM layout
+
+**Decision:** `app.gov.uidai.face` now follows the registration pattern:
+`data/remote/api/FaceGatewayApi` (was `network/GatewayApi`),
+`data/remote/GatewayCaller` (was `network/GatewayClient`, now returns the
+repo's `ApiResult`), `data/remote/network/*` (action, models, header
+interceptor, request factory, `DeviceIdProvider`, moved unchanged),
+`data/remote/PlayIntegrityProvider` (moved from `session/`),
+`repository/FaceAuthRepository` + `impl/FaceAuthRepositoryImpl` (logic moved
+from `session/FaceSessionRepository`), `usecase/FaceRegistrationUseCase` +
+`impl/FaceRegistrationUseCaseImpl`, domain models `model/OtpSession` and
+`model/FaceRegistration` (protobuf types stay inside the repository), and
+`ui/FaceRegistrationViewModel` + `ui/SmsOtpConsent` (Compose version of the
+SMS User Consent reader: same API, regex and `SmsRetriever.SEND_PERMISSION`).
+Bindings are in a new `face/di/FaceBindingModule` (`@Binds @Singleton`),
+because `registration/di/UseCaseModule` is a `@Provides` object and both
+registration modules only bind registration classes; `FaceGatewayModule`
+providers renamed to `provideX`. Gateway failures map to
+`ApiResult.Error(message = gateway message or exception message, code = HTTP
+status, errorData = GatewayError)`; `GatewayError` gained a `@Transient
+requestId` (our X-Request-ID; Gson ignores it when parsing).
+`FaceCaptureContract` now returns `Failed(19800, "SDK init failed: …")` and
+clears the image when 19800 comes with the AAR's `occurred_exception` extra
+(its `sendResultInException`, checked with `javap`).
+
+**Why:** One pattern across the SDK, ViewModel-driven UI, and no protobuf or
+gateway types above the repository.
+
+**Changed on purpose:** `deviceRegistration` takes `otpTxnId` as a parameter
+(the ViewModel keeps it in `AwaitingOtp`) instead of the repository storing
+it. Calling `deviceVerify` / `deviceRegistration` before `nonce()` now
+returns `ApiResult.Error` instead of throwing. Input is validated in the use
+case (12-digit UID, 10-digit mobile, 4–6 digit OTP).
+`EnvelopeCipher` and `GatewayCryptoTest` only had the `PayloadMetadata`
+import path changed.
+
+**Removed:** `GatewayResult`, `session/FaceSessionRepository`,
+`session/SmsOtpConsentReader`, the TEMP NONCE / registration smoke test in
+`RegistrationActivity`. **Added:** a "Face Register (debug)" button under
+"Face Capture" on the Dashboard Overview tab, only when `BuildConfig.DEBUG`,
+using `FACE_TEST_UID` / `FACE_TEST_MOBILE`; it starts SMS consent before
+`sendOtp` and logs / toasts only lengths, flags, HTTP code and requestId
+(`FaceReg`). **Kept:** request builders, headers, crypto
+(`GatewayCrypto` / `EnvelopeCipher` / `PidCipher` / `EmbeddingEncoder` /
+`GatewayKeyStore`), integrity-token caching and dummy fallback, deviceSSK,
+FCM fallback, what is written to `FaceSecureStore` and `ModelKeyStore`.
+
+**Verified:** `./gradlew :capture:compileDebugKotlin :capture:testDebugUnitTest
+:app:assembleDebug` passes without `-x` (GatewayCryptoTest 8/8). Not run on
+a device yet.
+
+---
+
 ## 2026-12-17 — Face capture: Mitra's prebuilt faceRdModule AAR behind a Dashboard button (capture only)
 
 **Decision:** Mitra's `faceRdModule-v-design-final.aar` is served as a
@@ -31,9 +84,23 @@ copies of what it touches: root-package `AadhaarComposablesUtility.kt`
 (`AadhaarBack`, `PillStepper`; Mitra ships the same shim),
 `in.gov.uidai.pehchaan.utility.theme.AadhaarColors` (`AadhaarRed`,
 `SuccessGreen`), `in.gov.uidai.pehchaan.utility.R.color.BackgroundPrimary`
-(forwards to our `R.color.BackgroundPrimary`, #FFEBEBEB), and
-`drawable/button_camera_flip.png` (the AAR layout references it but does
-not contain it). `:app` sets `noCompress += "txt"` because the AAR opens
+(#FFEBEBEB, Mitra's value), and `drawable/button_camera_flip.png` (the AAR
+layout references it but does not contain it).
+
+**`utility.R` comes from the `:facerd-compat` module, not a source shim:**
+the first version had a hand-written `in/gov/uidai/pehchaan/utility/R.kt`
+in `:capture`. AGP strips `R.class` / `R$*.class` from library modules'
+classes, so it never reached the APK and `GraphicOverlay.createWindowFrame`
+threw `NoClassDefFoundError: in/gov/uidai/pehchaan/utility/R$color` when
+`FaceAuthPreviewActivity` opened. Replaced it the way Mitra does it: a
+resource-only library `:facerd-compat` (namespace
+`in.gov.uidai.pehchaan.utility`, only `res/values/colors.xml` with
+`BackgroundPrimary`), so AGP generates the real `R$color` in the app.
+`javap` on the AAR's classes.jar shows `R$color.BackgroundPrimary` is the
+only `utility.R` field it reads. `:capture` depends on it with
+`implementation(project(":facerd-compat"))`, so **`:facerd-compat` must be
+published together with `:capture` when the SDK is released** (it is not
+set up for `maven-publish` yet); otherwise SDK consumers hit the same crash. `:app` sets `noCompress += "txt"` because the AAR opens
 `faceliveness_v4.0.0.txt` with `openFd` (Mitra does the same).
 
 **Why:** Get the official capture screen running in our SDK before
@@ -52,7 +119,11 @@ unreachable that day, unrelated to this change; the step reused its
 previous output). Debug APK checked: merged manifest has
 `FaceAuthPreviewActivity` exported="false", `faceliveness_v4.0.0.txt` is
 stored uncompressed, the shim classes, AAR, ML Kit and Guava are in the
-dex. Not run on a device yet; release build (R8 on) not checked; no
+dex. After the `:facerd-compat` change `:app:assembleDebug` passes with and
+without the `-x`, and dexdump on the debug APK shows
+`in.gov.uidai.pehchaan.utility.R$color` (static int `BackgroundPrimary`),
+`theme.AadhaarColors` and `AadhaarComposablesUtilityKt` (`AadhaarBack`,
+`PillStepper`). Not run on a device yet; release build (R8 on) not checked; no
 `FACE_MODEL_KEY` / `FACE_MODEL_IV` in local.properties yet.
 
 ---

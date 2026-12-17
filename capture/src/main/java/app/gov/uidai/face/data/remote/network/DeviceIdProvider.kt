@@ -1,4 +1,4 @@
-package app.gov.uidai.face.network
+package app.gov.uidai.face.data.remote.network
 
 import android.annotation.SuppressLint
 import android.content.Context

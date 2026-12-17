@@ -236,6 +236,7 @@ dependencies {
 
     // Face capture (Mitra faceRdModule AAR, served from /local-repo)
     implementation("com.uidai:facerd:1.0.0@aar")
+    implementation(project(":facerd-compat"))
     implementation(libs.mlkit.face.detection)
     implementation(libs.guava)
 }

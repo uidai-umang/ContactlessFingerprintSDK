@@ -4,10 +4,10 @@ import app.gov.uidai.face.config.FaceConfig
 import app.gov.uidai.face.crypto.EnvelopeCipher
 import app.gov.uidai.face.crypto.GatewayKeyStore
 import app.gov.uidai.face.crypto.PidCipher
-import app.gov.uidai.face.network.DeviceIdProvider
-import app.gov.uidai.face.network.GatewayApi
-import app.gov.uidai.face.network.GatewayHeaderInterceptor
-import app.gov.uidai.face.network.GatewayRequestFactory
+import app.gov.uidai.face.data.remote.api.FaceGatewayApi
+import app.gov.uidai.face.data.remote.network.DeviceIdProvider
+import app.gov.uidai.face.data.remote.network.GatewayHeaderInterceptor
+import app.gov.uidai.face.data.remote.network.GatewayRequestFactory
 import app.gov.uidai.face.store.FaceSecureStore
 import com.google.gson.Gson
 import dagger.Module
@@ -27,17 +27,17 @@ import javax.inject.Singleton
 object FaceGatewayModule {
 
     @Provides @Singleton
-    fun faceConfig(): FaceConfig = FaceConfig(staging = true)
+    fun provideFaceConfig(): FaceConfig = FaceConfig(staging = true)
 
     @Provides @Singleton
-    fun envelopeCipher(config: FaceConfig, keyStore: GatewayKeyStore): EnvelopeCipher =
+    fun provideEnvelopeCipher(config: FaceConfig, keyStore: GatewayKeyStore): EnvelopeCipher =
         EnvelopeCipher(config) { keyStore.privateKey() }
 
     @Provides @Singleton
-    fun pidCipher(config: FaceConfig): PidCipher = PidCipher(config)
+    fun providePidCipher(config: FaceConfig): PidCipher = PidCipher(config)
 
     @Provides @Singleton
-    fun requestFactory(
+    fun provideGatewayRequestFactory(
         deviceIdProvider: DeviceIdProvider,
         keyStore: GatewayKeyStore,
         envelope: EnvelopeCipher
@@ -45,7 +45,7 @@ object FaceGatewayModule {
 
     // No logging interceptor, no Chucker: bodies carry PID / tokens.
     @Provides @Singleton @Named("faceGatewayClient")
-    fun client(deviceIdProvider: DeviceIdProvider, store: FaceSecureStore): OkHttpClient =
+    fun provideFaceGatewayOkHttpClient(deviceIdProvider: DeviceIdProvider, store: FaceSecureStore): OkHttpClient =
         OkHttpClient.Builder()
             .connectTimeout(60, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
@@ -67,11 +67,11 @@ object FaceGatewayModule {
             .build()
 
     @Provides @Singleton
-    fun gatewayApi(config: FaceConfig, @Named("faceGatewayClient") client: OkHttpClient): GatewayApi =
+    fun provideFaceGatewayApi(config: FaceConfig, @Named("faceGatewayClient") client: OkHttpClient): FaceGatewayApi =
         Retrofit.Builder()
             .baseUrl(config.baseUrl)
             .client(client)
             .addConverterFactory(GsonConverterFactory.create(Gson()))
             .build()
-            .create(GatewayApi::class.java)
+            .create(FaceGatewayApi::class.java)
 }
