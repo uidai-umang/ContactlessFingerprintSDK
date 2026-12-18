@@ -1,5 +1,103 @@
 # Decisions
 
+## 2026-12-18 — Compose BOM 2025.08.00 (Compose runtime 1.9.0) for faceRdModule 1.0.1
+
+**Decision:** `composeBom` `2024.12.01` → `2025.08.00` in
+`gradle/libs.versions.toml`. faceRdModule 1.0.1 calls
+`Composer.shouldExecute(ZI)Z` (5 call sites), which exists only in Compose
+runtime 1.9.0; on 1.7.8 it crashed with `NoSuchMethodError`. BOM 2025.08.00
+pins runtime / ui / foundation / animation / material to 1.9.0 and material3
+to 1.3.2 (checked against its POM on Google Maven).
+
+**Not changed:** Kotlin 2.2.10, `activityCompose` 1.9.3, `material3` 1.3.2,
+navigation-compose 2.9.6, `lifecycleViewmodelCompose` 2.9.1. Their POMs ask
+for Compose runtime 1.0.1–1.7.8, so the BOM's 1.9.0 wins without bumping them.
+
+**Verified:** every `compose.runtime:runtime:` line in `:app:dependencies`
+resolves to 1.9.0; the debug APK's dex has `Composer.shouldExecute(ZI)Z`;
+`:app:assembleDebug` passes with no Compose API errors;
+`:capture:testDebugUnitTest` 11/11 passes. Not run on a device yet. Details
+in `docs/compose_bump_report.md`.
+
+---
+
+## 2026-12-18 — faceRdModule AAR 1.0.1 (liveness v5), AppVersionName, staging auto-OTP
+
+**Decision:** `local-repo/com/uidai/facerd/1.0.1/facerd-1.0.1.aar` is
+Mitra's `faceRdModule-v1-design-final.aar` (`assets/faceliveness_v5.0.0.txt`,
+replacing v4.0.0); 1.0.0 is deleted and `:capture` depends on
+`com.uidai:facerd:1.0.1@aar`. A minimal `.pom` sits beside it (1.0.0 had
+none; `metadataSources { artifact() }` ignores it). `FaceCaptureContract`
+also passes `AppVersionName` (new `Constants.APP_VERSION_NAME`) with the
+same `FaceConfig.MODEL_APP_VERSION`; the model key aliases
+(`SecretKey1/<flavor>/v<AppVersion>`, `IVString1/v<AppVersion>`) are
+unchanged in the new bytecode, so `ModelKeyStore` still matches.
+
+**The new AAR needed:**
+- `compileSdk` 37 in `:app` and `:capture` (its `aar-metadata.properties`
+  has `minCompileSdk=37`; `checkDebugAarMetadata` fails on 36). `targetSdk`
+  stays 36.
+- CameraX 1.4.2 → 1.6.1 (`cameraCore` in libs.versions.toml; also used by
+  the finger capture). `putCameraData` (capture success path) calls
+  `Camera2CameraInfo.Companion.from(...)` and reads the `cameraId` field,
+  which only exist since camera-camera2 moved to Kotlin; on 1.4.2 the build
+  passes but the result crashes with `NoClassDefFoundError`. All 56 CameraX
+  member refs in the AAR resolve against 1.6.1, and every class it references
+  is in the debug APK's dex.
+- `capture/src/main/res/drawable/button_camera_flip.png` removed: the AAR now
+  ships `button_camera_flip.xml`, and our png would have overridden it.
+
+**Now unused, kept:** the new AAR no longer references
+`AadhaarComposablesUtilityKt`, `in.gov.uidai.pehchaan.utility.R` or
+`utility.theme.AadhaarColors` (checked with javap), so
+`AadhaarComposablesUtility.kt`, `utility/theme/AadhaarColors.kt` and
+`:facerd-compat` can be removed in a follow-up (that also drops the
+"publish `:facerd-compat` with `:capture`" requirement).
+
+**Staging auto-OTP:** `FaceConfig.stagingOtp` is non-null only when
+`BuildConfig.DEBUG` and the base URL host is `pehchaanstage.uidai.gov.in`.
+The value comes from `StagingOtp` in `capture/src/debug` ("123456"); the
+`capture/src/release` copy is `null`, so the constant is not in release
+builds. `FaceRegistrationViewModel` submits it right after DEVICEVERIFY
+returns the txnId, and `DashboardRoute` skips `otpConsent.start()` when
+`autoSubmitsOtp`. Production and release keep SMS User Consent unchanged.
+
+**Verified:** `:app:assembleDebug`, `:capture:testDebugUnitTest` (11 tests,
+incl. new `FaceConfigTest`) and `:capture:compileReleaseKotlin` pass;
+`faceliveness_v5.0.0.txt` is stored uncompressed in the APK. Not run on a
+device. The AAR's debug image saving needs its own `BuildConfig.DEBUG` plus a
+`saveDebugImages` extra we do not pass, so it stays off.
+
+---
+
+## 2026-12-17 — DEBUG-only network inspection on the face gateway (staging diagnosis)
+
+**Decision:** Debug builds add Chucker and `HttpLoggingInterceptor` (BODY,
+tag `FaceGwHttp`) to the face gateway OkHttp client, after
+`GatewayHeaderInterceptor` so the X-* and Authorization headers show.
+`FaceAuthRepositoryImpl` logs (tag `FaceGwPlain`) each request protobuf
+before sending, the decrypted response protobuf (logged inside the parse
+lambda), `ApiResult.Error` message / code / `GatewayError`, and whether the
+Play Integrity token was REAL or DUMMY. `GatewayCaller` logs the action, the
+crypto timestamp and the raw error body. To log the timestamp,
+`GatewayRequestFactory.encrypted` takes an optional `cryptoTs`, which defaults
+to the same `GatewayCrypto.cryptoTimestamp()`, so the request bytes are
+built the same way.
+
+**Why:** The gateway body is encrypted, so Chucker alone can't show what
+DEVICEVERIFY / DEVICEREGISTRATION send and get back on staging.
+
+**Warning:** These logs and the Chucker DB contain UID, mobile, OTP, the
+Bearer SUT / session tokens and the model key / IV in plaintext. Every one is
+behind `BuildConfig.DEBUG`, and release uses `chucker library-no-op`. Before
+merge they **must be removed or kept DEBUG-only**.
+
+**Verified:** `./gradlew :capture:compileDebugKotlin :app:assembleDebug
+:app:assembleRelease` passes. The release APK has no `FaceGwPlain` /
+`FaceGwHttp` strings and no Chucker classes; the debug APK has both.
+
+---
+
 ## 2026-12-17 — Face auth API moved to the repo's Clean MVVM layout
 
 **Decision:** `app.gov.uidai.face` now follows the registration pattern:
