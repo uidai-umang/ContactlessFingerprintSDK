@@ -1,5 +1,7 @@
 package app.gov.uidai.face.data.remote
 
+import android.util.Log
+import app.gov.uidai.capture.BuildConfig
 import app.gov.uidai.face.crypto.EnvelopeCipher
 import app.gov.uidai.face.crypto.GatewayCrypto
 import app.gov.uidai.face.data.remote.api.FaceGatewayApi
@@ -26,13 +28,20 @@ class GatewayCaller @Inject constructor(
 
     /** NONCE: plaintext both ways. */
     suspend fun <T> plain(action: GatewayAction, body: ByteArray, parse: (ByteArray) -> T): ApiResult<T> =
-        call(action, { factory.plain(action, body) }) { payload ->
+        call(action, {
+            dbg("$action cryptoTs=n/a (plain)")
+            factory.plain(action, body)
+        }) { payload ->
             parse(GatewayCrypto.unb64(payload.data ?: error("Empty payload.data")))
         }
 
     /** Every other action. */
     suspend fun <T> encrypted(action: GatewayAction, body: ByteArray, parse: (ByteArray) -> T): ApiResult<T> =
-        call(action, { factory.encrypted(action, body) }) { payload ->
+        call(action, {
+            val cryptoTs = GatewayCrypto.cryptoTimestamp()
+            dbg("$action cryptoTs=$cryptoTs")
+            factory.encrypted(action, body, cryptoTs)
+        }) { payload ->
             parse(
                 envelope.open(
                     payload.data ?: error("Empty payload.data"),
@@ -52,8 +61,10 @@ class GatewayCaller @Inject constructor(
             if (response.isSuccessful && payload != null) {
                 ApiResult.Success(read(payload))
             } else {
+                val errorBody = runCatching { response.errorBody()?.string() }.getOrNull()
+                dbg("$action HTTP ${response.code()} error body:\n$errorBody")
                 val parsed = runCatching {
-                    gson.fromJson(response.errorBody()?.string(), GatewayError::class.java)
+                    gson.fromJson(errorBody, GatewayError::class.java)
                 }.getOrNull()
                 val requestId = response.headers()["X-Request-ID"] ?: response.raw().request.header("X-Request-ID")
                 val error = (parsed ?: GatewayError(null, null, null, null)).copy(requestId = requestId)
@@ -66,7 +77,13 @@ class GatewayCaller @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            dbg("$action exception: $e")
             ApiResult.Error(message = e.message ?: e.javaClass.simpleName)
         }
+    }
+
+    // DEBUG ONLY (staging diagnosis): may contain tokens / identifiers.
+    private fun dbg(msg: String) {
+        if (BuildConfig.DEBUG) Log.d("FaceGwPlain", msg)
     }
 }

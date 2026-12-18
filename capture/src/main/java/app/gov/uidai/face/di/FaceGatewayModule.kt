@@ -1,5 +1,8 @@
 package app.gov.uidai.face.di
 
+import android.content.Context
+import android.util.Log
+import app.gov.uidai.capture.BuildConfig
 import app.gov.uidai.face.config.FaceConfig
 import app.gov.uidai.face.crypto.EnvelopeCipher
 import app.gov.uidai.face.crypto.GatewayKeyStore
@@ -9,13 +12,17 @@ import app.gov.uidai.face.data.remote.network.DeviceIdProvider
 import app.gov.uidai.face.data.remote.network.GatewayHeaderInterceptor
 import app.gov.uidai.face.data.remote.network.GatewayRequestFactory
 import app.gov.uidai.face.store.FaceSecureStore
+import com.chuckerteam.chucker.api.ChuckerCollector
+import com.chuckerteam.chucker.api.ChuckerInterceptor
 import com.google.gson.Gson
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import okhttp3.CertificatePinner
 import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
@@ -43,15 +50,29 @@ object FaceGatewayModule {
         envelope: EnvelopeCipher
     ): GatewayRequestFactory = GatewayRequestFactory(deviceIdProvider, keyStore, envelope)
 
-    // No logging interceptor, no Chucker: bodies carry PID / tokens.
+    // DEBUG ONLY: Chucker + body logging (they show tokens / UID; bodies are encrypted). None in release.
     @Provides @Singleton @Named("faceGatewayClient")
-    fun provideFaceGatewayOkHttpClient(deviceIdProvider: DeviceIdProvider, store: FaceSecureStore): OkHttpClient =
+    fun provideFaceGatewayOkHttpClient(
+        @ApplicationContext context: Context,
+        deviceIdProvider: DeviceIdProvider,
+        store: FaceSecureStore
+    ): OkHttpClient =
         OkHttpClient.Builder()
             .connectTimeout(60, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)
             .callTimeout(90, TimeUnit.SECONDS)
             .addInterceptor(GatewayHeaderInterceptor(deviceIdProvider, store))
+            .apply {
+                // After GatewayHeaderInterceptor so the X-* / Authorization headers are visible.
+                if (BuildConfig.DEBUG) {
+                    addInterceptor(ChuckerInterceptor.Builder(context).collector(ChuckerCollector(context)).build())
+                    addInterceptor(
+                        HttpLoggingInterceptor { Log.d("FaceGwHttp", it) }
+                            .apply { level = HttpLoggingInterceptor.Level.BODY }
+                    )
+                }
+            }
             .certificatePinner(
                 CertificatePinner.Builder().apply {
                     listOf("pehchaanstage.uidai.gov.in", "operatormitra.uidai.gov.in").forEach { host ->

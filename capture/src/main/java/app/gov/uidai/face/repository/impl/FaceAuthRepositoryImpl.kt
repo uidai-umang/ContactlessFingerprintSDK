@@ -1,6 +1,8 @@
 package app.gov.uidai.face.repository.impl
 
 import android.os.Build
+import android.util.Log
+import app.gov.uidai.capture.BuildConfig
 import app.gov.uidai.face.capture.ModelKeyStore
 import app.gov.uidai.face.crypto.GatewayKeyStore
 import app.gov.uidai.face.data.remote.GatewayCaller
@@ -53,9 +55,11 @@ class FaceAuthRepositoryImpl @Inject constructor(
                 .setWantVmn(true)
                 .build()
         }
+        dbg("NONCE request", request)
         val result = caller.plain(GatewayAction.NONCE, request.toByteArray()) {
-            NonceResponsePayload.parseFrom(it)
+            NonceResponsePayload.parseFrom(it).also { raw -> dbg("NONCE result", raw) }
         }
+        if (result is ApiResult.Error) dbg("NONCE result", result.describe())
         return when (result) {
             is ApiResult.Success -> {
                 store.sut = result.data.sut
@@ -85,9 +89,12 @@ class FaceAuthRepositoryImpl @Inject constructor(
                 .setMobileNumber(mobile)
                 .build()
         }
+        dbg("DEVICEVERIFY integrity", integrityStatus())
+        dbg("DEVICEVERIFY request", payload)
         val result = caller.encrypted(GatewayAction.DEVICE_VERIFY, payload.toByteArray()) {
-            DeviceVerifyResponsePayload.parseFrom(it)
+            DeviceVerifyResponsePayload.parseFrom(it).also { raw -> dbg("DEVICEVERIFY result", raw) }
         }
+        if (result is ApiResult.Error) dbg("DEVICEVERIFY result", result.describe())
         return when (result) {
             is ApiResult.Success -> ApiResult.Success(OtpSession(txnId = result.data.txnId, status = result.data.status))
             is ApiResult.Error -> result
@@ -119,9 +126,12 @@ class FaceAuthRepositoryImpl @Inject constructor(
                 .setOtpTxnId(otpTxnId)
                 .build()
         }
+        dbg("DEVICEREGISTRATION integrity", integrityStatus())
+        dbg("DEVICEREGISTRATION request", payload)
         val result = caller.encrypted(GatewayAction.DEVICE_REGISTRATION, payload.toByteArray()) {
-            SessionTokenResponsePayload.parseFrom(it)
+            SessionTokenResponsePayload.parseFrom(it).also { raw -> dbg("DEVICEREGISTRATION result", raw) }
         }
+        if (result is ApiResult.Error) dbg("DEVICEREGISTRATION result", result.describe())
         return when (result) {
             is ApiResult.Success -> {
                 val r = result.data
@@ -156,6 +166,17 @@ class FaceAuthRepositoryImpl @Inject constructor(
     /** Mitra: "$journeyTxnId-$deviceId-$timestamp", fresh UUID on every read. */
     private fun deviceSsk(): String =
         "${UUID.randomUUID()}-${deviceIdProvider.deviceId}-${System.currentTimeMillis()}"
+
+    private fun integrityStatus(): String =
+        if (integrityError == null) "REAL" else "DUMMY ($integrityError)"
+
+    private fun ApiResult.Error.describe(): String =
+        "message=$message\ncode=$code\nerrorData=$errorData"
+
+    // DEBUG ONLY (staging diagnosis): prints UID / mobile / OTP / tokens / model keys in plaintext.
+    private fun dbg(label: String, msg: Any?) {
+        if (BuildConfig.DEBUG) Log.d("FaceGwPlain", "$label:\n$msg")
+    }
 
     private companion object {
         const val FCM_FALLBACK = "default_token"   // we have no FCM in the SDK; Mitra's fallback value

@@ -12,8 +12,12 @@ class GatewayRequestFactory(
 ) {
 
     /** Encrypted actions. Crypto ts = ISO string; header ts = epoch ms (separate, as in Mitra). */
-    fun encrypted(action: GatewayAction, plain: ByteArray): ProcessRequest {
-        val sealed = envelope.seal(plain, GatewayCrypto.cryptoTimestamp())
+    fun encrypted(
+        action: GatewayAction,
+        plain: ByteArray,
+        cryptoTs: String = GatewayCrypto.cryptoTimestamp()
+    ): ProcessRequest {
+        val sealed = envelope.seal(plain, cryptoTs)
         return ProcessRequest(
             header = header(action),
             payload = RequestPayload(
