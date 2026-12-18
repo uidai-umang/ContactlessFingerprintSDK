@@ -42,6 +42,7 @@ class FaceCaptureContract(
         clearImage()
         return Intent(context, FaceAuthPreviewActivity::class.java)
             .putExtra(APP_VERSION, FaceConfig.MODEL_APP_VERSION)
+            .putExtra(APP_VERSION_NAME, FaceConfig.MODEL_APP_VERSION)
             .putExtra(FLAVOR, config.flavor)
             .putExtra(TXN_ID, input.txnId)
             .putExtra(DATE_TIME, SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ENGLISH).format(Date()))
@@ -96,6 +97,7 @@ class FaceCaptureContract(
     // Values copied from com.uidai.facedetection.utils.Constants.
     private companion object {
         const val APP_VERSION = "AppVersion"
+        const val APP_VERSION_NAME = "AppVersionName"
         const val FLAVOR = "Flavor"
         const val TXN_ID = "TxnId"
         const val DATE_TIME = "DateAndTime"
