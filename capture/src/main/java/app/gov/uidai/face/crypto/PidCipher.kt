@@ -1,15 +1,17 @@
 package app.gov.uidai.face.crypto
 
 import app.gov.uidai.face.config.FaceConfig
+import java.security.PublicKey
+import java.security.cert.X509Certificate
 
 /** Inner PID layer. Port of Mitra CaptureRequestHandler getData / getSkey / getHmac. */
-class PidCipher(config: FaceConfig) {
+class PidCipher internal constructor(private val publicKey: PublicKey, val ci: String) {
 
-    private val cert = GatewayCrypto.parseCert(
-        if (config.staging) GatewayCerts.PID_STAGING else GatewayCerts.PID_PROD
+    constructor(config: FaceConfig) : this(
+        GatewayCrypto.parseCert(if (config.staging) GatewayCerts.PID_STAGING else GatewayCerts.PID_PROD)
     )
 
-    val ci: String = GatewayCrypto.certificateIdentifier(cert)
+    private constructor(cert: X509Certificate) : this(cert.publicKey, GatewayCrypto.certificateIdentifier(cert))
 
     class Sealed(val data: String, val sKey: String, val ci: String, val hmac: String)
 
@@ -22,7 +24,7 @@ class PidCipher(config: FaceConfig) {
             val hmac = GatewayCrypto.gcmEncrypt(key, GatewayCrypto.sha256(faceDataJson), ts, useAad = true)
             return Sealed(
                 data = GatewayCrypto.b64(tsBytes + ct),
-                sKey = GatewayCrypto.b64(GatewayCrypto.wrapSessionKey(key, ts, cert.publicKey)),
+                sKey = GatewayCrypto.b64(GatewayCrypto.wrapSessionKey(key, ts, publicKey)),
                 ci = ci,
                 hmac = GatewayCrypto.b64(hmac)
             )

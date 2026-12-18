@@ -21,7 +21,9 @@ sealed interface FaceCaptureResult {
         val landmarkJson: String,
         val cameraUsed: String?,
         val faceRatio: Float,
-        val livenessMessage: String?
+        val livenessMessage: String?,
+        /** = Mitra: livenessMessage == getString(R.string.liveness_failed). */
+        val livenessFailed: Boolean
     ) : FaceCaptureResult
     data object Back : FaceCaptureResult
     data object Backgrounded : FaceCaptureResult
@@ -70,7 +72,9 @@ class FaceCaptureContract(
                     landmarkJson = intent?.getStringExtra(KEY_JSON).orEmpty(),
                     cameraUsed = intent?.getStringExtra(CAMERA_USED),
                     faceRatio = intent?.getFloatExtra(FACE_RATIO, 0f) ?: 0f,
-                    livenessMessage = intent?.getStringExtra(KEY_LIVENESS_MESSAGE)
+                    livenessMessage = intent?.getStringExtra(KEY_LIVENESS_MESSAGE),
+                    livenessFailed = intent?.getStringExtra(KEY_LIVENESS_MESSAGE) ==
+                        appContext.getString(com.uidai.facedetection.R.string.liveness_failed)
                 )
             }
         }

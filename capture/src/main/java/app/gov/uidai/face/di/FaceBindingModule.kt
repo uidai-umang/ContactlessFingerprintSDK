@@ -2,7 +2,9 @@ package app.gov.uidai.face.di
 
 import app.gov.uidai.face.repository.FaceAuthRepository
 import app.gov.uidai.face.repository.impl.FaceAuthRepositoryImpl
+import app.gov.uidai.face.usecase.FaceAuthUseCase
 import app.gov.uidai.face.usecase.FaceRegistrationUseCase
+import app.gov.uidai.face.usecase.impl.FaceAuthUseCaseImpl
 import app.gov.uidai.face.usecase.impl.FaceRegistrationUseCaseImpl
 import dagger.Binds
 import dagger.Module
@@ -26,4 +28,10 @@ abstract class FaceBindingModule {
     abstract fun bindFaceRegistrationUseCase(
         impl: FaceRegistrationUseCaseImpl
     ): FaceRegistrationUseCase
+
+    @Binds
+    @Singleton
+    abstract fun bindFaceAuthUseCase(
+        impl: FaceAuthUseCaseImpl
+    ): FaceAuthUseCase
 }

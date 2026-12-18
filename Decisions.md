@@ -1,5 +1,56 @@
 # Decisions
 
+## 2026-12-18 — Part 3: face auth / TOKENUPGRADE (align → embed → PID → TOKENUPGRADE)
+
+**Decision:** Port Mitra's onboarding TOKENUPGRADE (reference:
+Mitra `docs/tokenupgrade_report.md`). `FaceAuthUseCase.authenticate(uid, Captured)`
+runs: liveness check → `FaceLandmarks.parse(keyJson)` → `FaceAligner`
+(ArcFace 5-point template ×300/112, `estimateAffinePartial2D`, `warpAffine`
+300×300) → `FaceEmbedder` (112×112 RGB NHWC, `(x/255−0.5)/0.5`,
+original + flipped averaged, L2-normalised, 512 floats) → `PidBuilder`
+(report §6, one timestamp for FaceData / IV / AAD / 19-byte data prefix /
+hmac) → `FaceAuthRepository.tokenUpgrade` (Bearer L0 `sessionToken`,
+`isMinor=false`; stores `sessionTokenL1` / `refreshTokenL1`, clears them on
+error). The Dashboard calls it after Face Capture succeeds with
+`FACE_TEST_UID` (debug only) and logs only status / error code / requestId
+(tag `FaceAuth`).
+
+**Dependencies:** OpenCV = Mitra's `openCVLibrary343-releaseInternal.aar`
+(Java wrapper only) served as `com.uidai:opencv:3.4.3` from `local-repo`,
+plus Mitra's `libopencv_java3.so` (arm64-v8a 64 KB-aligned, armeabi-v7a) in
+`capture/src/main/jniLibs`; ~29 MB of native code. TFLite stays 2.17.0
+(same as Mitra). `embedding_model_v002.txt` (24,348,752 bytes, AES-GCM)
+copied into `capture/src/main/assets`; it is decrypted in memory with the
+key/IV from `ModelKeyStore` (the same DEVICEREGISTRATION key the liveness
+model uses). All copies are byte-identical to Mitra's; Mitra was only read.
+
+**Expired FaceRD certificates (Mitra report F1):** the PID session key is
+encrypted under Mitra's ACTIVE certs, both expired: staging
+`OU=AuthStaging25082025` (notAfter 2025-08-25, `ci=20250825`) and prod
+e-Mudhra (notAfter 2025-09-23, `ci=20250923`). Our `GatewayCerts.PID_STAGING`
+/ `PID_PROD` are byte-identical to them (SHA-256 checked). Neither we nor
+Mitra check `notAfter`. Mitra has newer certs only as commented-out lines
+(staging `AuthStaging11082030`, prod UIDAI 2028); we did not switch, to keep
+parity with what the server currently accepts from Mitra. **Ask backend which
+cert / `ci` they decrypt with**; prod stays a TODO in `GatewayCerts`.
+
+**Deviations from Mitra (fail fast instead of silent bad data):** model load
+is a suspend `init()` the caller awaits (F3); missing keys, decrypt failure,
+unreadable asset, TFLite rejection, NaN or all-zero output, missing OpenCV
+or an empty affine transform are typed `FaceAuthException`s; no OpenCV
+Manager fallback; no LensHub gate; no analytics; the PID, embedding, UID and
+tokens are never logged, and the debug Chucker / `FaceGwHttp` loggers now
+redact `Authorization`. `pidOptions` is built directly instead of via
+Jackson XML; `PidBuilderTest` pins it to a golden string produced by
+Mitra's own classes (Jackson 2.15.2 + Gson 2.10.1). Details in
+`docs/part3_tokenupgrade_report.md`.
+
+**Verified:** `:app:assembleDebug`, `test` (23 tests, 0 failures) and
+`:capture:compileReleaseKotlin` pass; the APK contains both `.so` files and
+the model (stored). **Not run on a device or against staging yet.**
+
+---
+
 ## 2026-12-18 — Compose BOM 2025.08.00 (Compose runtime 1.9.0) for faceRdModule 1.0.1
 
 **Decision:** `composeBom` `2024.12.01` → `2025.08.00` in

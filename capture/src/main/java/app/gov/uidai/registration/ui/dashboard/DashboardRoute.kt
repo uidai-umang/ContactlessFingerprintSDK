@@ -95,6 +95,7 @@ fun DashboardRoute(
         }
         Log.d("FaceCap", summary)
         Toast.makeText(context, "Face capture: ${result.javaClass.simpleName}", Toast.LENGTH_SHORT).show()
+        if (result is FaceCaptureResult.Captured) viewModel.authenticateFace(result)
     }
     val launchFaceCapture = {
         viewModel.prepareFaceCapture()

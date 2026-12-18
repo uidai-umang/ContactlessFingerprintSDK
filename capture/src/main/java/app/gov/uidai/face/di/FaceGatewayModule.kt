@@ -64,12 +64,21 @@ object FaceGatewayModule {
             .callTimeout(90, TimeUnit.SECONDS)
             .addInterceptor(GatewayHeaderInterceptor(deviceIdProvider, store))
             .apply {
-                // After GatewayHeaderInterceptor so the X-* / Authorization headers are visible.
+                // After GatewayHeaderInterceptor so the X-* headers are visible. Authorization is
+                // redacted: it carries the SUT / L0 session token (TOKENUPGRADE) in plaintext.
                 if (BuildConfig.DEBUG) {
-                    addInterceptor(ChuckerInterceptor.Builder(context).collector(ChuckerCollector(context)).build())
+                    addInterceptor(
+                        ChuckerInterceptor.Builder(context)
+                            .collector(ChuckerCollector(context))
+                            .redactHeaders("Authorization")
+                            .build()
+                    )
                     addInterceptor(
                         HttpLoggingInterceptor { Log.d("FaceGwHttp", it) }
-                            .apply { level = HttpLoggingInterceptor.Level.BODY }
+                            .apply {
+                                level = HttpLoggingInterceptor.Level.BODY
+                                redactHeader("Authorization")
+                            }
                     )
                 }
             }

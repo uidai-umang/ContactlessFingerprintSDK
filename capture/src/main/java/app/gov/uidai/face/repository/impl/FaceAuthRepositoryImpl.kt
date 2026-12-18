@@ -9,6 +9,7 @@ import app.gov.uidai.face.data.remote.GatewayCaller
 import app.gov.uidai.face.data.remote.PlayIntegrityProvider
 import app.gov.uidai.face.data.remote.network.DeviceIdProvider
 import app.gov.uidai.face.data.remote.network.GatewayAction
+import app.gov.uidai.face.model.FaceAuthResult
 import app.gov.uidai.face.model.FaceRegistration
 import app.gov.uidai.face.model.OtpSession
 import app.gov.uidai.face.proto.Apicommon
@@ -18,6 +19,8 @@ import app.gov.uidai.face.proto.Apisecurityservice.NonceRequestPayload
 import app.gov.uidai.face.proto.Apisecurityservice.NonceResponsePayload
 import app.gov.uidai.face.proto.Apisecurityservice.SessionTokenRequestPayload
 import app.gov.uidai.face.proto.Apisecurityservice.SessionTokenResponsePayload
+import app.gov.uidai.face.proto.Apisecurityservice.TokenUpgradeRequestPayload
+import app.gov.uidai.face.proto.Apisecurityservice.TokenUpgradeResponsePayload
 import app.gov.uidai.face.repository.FaceAuthRepository
 import app.gov.uidai.face.store.FaceSecureStore
 import app.gov.uidai.registration.data.remote.network.ApiResult
@@ -151,6 +154,42 @@ class FaceAuthRepositoryImpl @Inject constructor(
             }
             is ApiResult.Error -> result
         }
+    }
+
+    // No dbg() here: the payload carries the UID + PID and the response carries the L1 tokens.
+    override suspend fun tokenUpgrade(uid: String, pidRequest: String): ApiResult<FaceAuthResult> {
+        if (store.sessionToken.isNullOrEmpty()) return ApiResult.Error("No L0 sessionToken; run DEVICEREGISTRATION first")
+        val payload = TokenUpgradeRequestPayload.newBuilder()
+            .setPidRequest(pidRequest)
+            .setDeviceId(deviceIdProvider.deviceId)
+            .setUid(uid)
+            .setIsMinor(false)   // Mitra hardcodes false (report F2); vid is not set
+            .build()
+        val result = caller.encrypted(GatewayAction.TOKEN_UPGRADE, payload.toByteArray()) {
+            TokenUpgradeResponsePayload.parseFrom(it)
+        }
+        return when (result) {
+            is ApiResult.Success -> {
+                val r = result.data
+                if (r.sessionToken.isEmpty() || r.refreshToken.isEmpty()) {
+                    clearL1Tokens()
+                    ApiResult.Error("TOKENUPGRADE response without L1 tokens")
+                } else {
+                    store.sessionTokenL1 = r.sessionToken
+                    store.refreshTokenL1 = r.refreshToken
+                    ApiResult.Success(FaceAuthResult(tokenType = r.tokenType))
+                }
+            }
+            is ApiResult.Error -> {
+                clearL1Tokens()
+                result
+            }
+        }
+    }
+
+    private fun clearL1Tokens() {
+        store.sessionTokenL1 = null
+        store.refreshTokenL1 = null
     }
 
     private suspend fun integrityToken(nonce: String): String =

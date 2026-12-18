@@ -6,6 +6,7 @@ import androidx.core.content.edit
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import app.gov.uidai.face.config.FaceConfig
+import app.gov.uidai.face.crypto.GatewayCrypto
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -40,6 +41,16 @@ class ModelKeyStore @Inject constructor(
 
     fun hasKeys(): Boolean =
         !prefs.getString(keyAlias, null).isNullOrEmpty() && !prefs.getString(ivAlias, null).isNullOrEmpty()
+
+    /**
+     * Base64-decoded AES key and GCM IV, as CryptoUtils.keyRegeneration / loadModelFile decode
+     * them. Null if either is missing. Callers must zero both arrays after use.
+     */
+    fun read(): Pair<ByteArray, ByteArray>? {
+        val key = prefs.getString(keyAlias, null)?.takeIf { it.isNotEmpty() } ?: return null
+        val iv = prefs.getString(ivAlias, null)?.takeIf { it.isNotEmpty() } ?: return null
+        return GatewayCrypto.unb64(key) to GatewayCrypto.unb64(iv)
+    }
 
     private companion object { const val FILE = "shared_preferences_secrets" }
 }

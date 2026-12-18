@@ -92,6 +92,8 @@ AyBSTdQNG+q94Ww/PKBDgIvnR2JzpYA+eHqu45CJDy5zA1oHT1N7JZlm5GPe798g
 -----END CERTIFICATE-----
 """
 
+    // TODO(prod): Mitra's ACTIVE prod FaceRD cert (e-Mudhra, notAfter 2025-09-23, ci 20250923).
+    //  Confirm with backend which prod cert/ci they decrypt with before any prod release.
     const val PID_PROD = """
 -----BEGIN CERTIFICATE-----
 MIIGLjCCBRagAwIBAgIEAV5TQjANBgkqhkiG9w0BAQsFADB+MQswCQYDVQQGEwJJ
