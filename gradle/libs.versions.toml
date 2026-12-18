@@ -1,6 +1,6 @@
 [versions]
 agp = "9.2.1"
-cameraCore = "1.4.2"
+cameraCore = "1.6.1"
 firebaseBom = "34.4.0"
 firebaseCrashlytics = "3.0.6"
 googleServices = "4.4.4"
