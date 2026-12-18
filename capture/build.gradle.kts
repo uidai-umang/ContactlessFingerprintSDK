@@ -237,6 +237,8 @@ dependencies {
     // Face capture (Mitra faceRdModule AAR, served from /local-repo)
     implementation("com.uidai:facerd:1.0.1@aar")
     implementation(project(":facerd-compat"))
+    // Face auth alignment (Mitra's openCVLibrary343 Java wrapper; libopencv_java3.so in src/main/jniLibs)
+    implementation("com.uidai:opencv:3.4.3@aar")
     implementation(libs.mlkit.face.detection)
     implementation(libs.guava)
 }
