@@ -1,8 +1,11 @@
 package app.gov.uidai.face.config
 
+import app.gov.uidai.capture.BuildConfig
+import java.net.URI
+
 data class FaceConfig(val staging: Boolean) {
     val baseUrl: String
-        get() = if (staging) "https://pehchaanstage.uidai.gov.in:443/"
+        get() = if (staging) "https://$STAGING_HOST:443/"
         else "https://operatormitra.uidai.gov.in:443/"
 
     val pidAppId: String
@@ -15,7 +18,15 @@ data class FaceConfig(val staging: Boolean) {
     val flavor: String
         get() = if (staging) "staging" else "prod"
 
+    /**
+     * Debug builds against the staging host only: OTP submitted right after DEVICEVERIFY instead of
+     * reading the SMS. Null otherwise, so production keeps the SMS User Consent path.
+     */
+    val stagingOtp: String?
+        get() = StagingOtp.CODE.takeIf { BuildConfig.DEBUG && URI(baseUrl).host == STAGING_HOST }
+
     companion object {
+        const val STAGING_HOST = "pehchaanstage.uidai.gov.in"
         const val X_VERSION = "a-1.3.8"
         const val PID_APP_VER = "1.3.2"
         /** faceRdModule "AppVersion" extra; selects the model key/IV aliases. */

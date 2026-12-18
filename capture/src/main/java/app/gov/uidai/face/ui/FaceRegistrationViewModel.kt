@@ -2,6 +2,7 @@ package app.gov.uidai.face.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.gov.uidai.face.config.FaceConfig
 import app.gov.uidai.face.data.remote.network.GatewayError
 import app.gov.uidai.face.usecase.FaceRegistrationUseCase
 import app.gov.uidai.registration.data.remote.network.ApiResult
@@ -23,8 +24,12 @@ sealed interface FaceRegistrationUiState {
 
 @HiltViewModel
 class FaceRegistrationViewModel @Inject constructor(
-    private val faceRegistrationUseCase: FaceRegistrationUseCase
+    private val faceRegistrationUseCase: FaceRegistrationUseCase,
+    private val config: FaceConfig
 ) : ViewModel() {
+
+    /** True when the OTP is submitted automatically (debug + staging), so no SMS listener is needed. */
+    val autoSubmitsOtp: Boolean get() = config.stagingOtp != null
 
     private val _uiState = MutableStateFlow<FaceRegistrationUiState>(FaceRegistrationUiState.Idle)
     val uiState = _uiState.asStateFlow()
@@ -40,7 +45,10 @@ class FaceRegistrationViewModel @Inject constructor(
         _uiState.update { FaceRegistrationUiState.SendingOtp }
         viewModelScope.launch {
             when (val result = faceRegistrationUseCase.sendOtp(uid, mobile)) {
-                is ApiResult.Success -> _uiState.update { FaceRegistrationUiState.AwaitingOtp(result.data.txnId) }
+                is ApiResult.Success -> {
+                    _uiState.update { FaceRegistrationUiState.AwaitingOtp(result.data.txnId) }
+                    config.stagingOtp?.let(::onOtpReceived)
+                }
                 is ApiResult.Error -> fail(result)
             }
         }

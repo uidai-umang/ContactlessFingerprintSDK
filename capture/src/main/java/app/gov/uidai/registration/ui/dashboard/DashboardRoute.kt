@@ -311,7 +311,7 @@ private fun rememberFaceRegisterDebug(
         if (uid.isBlank() || mobile.isBlank()) {
             Toast.makeText(context, "Set FACE_TEST_UID / FACE_TEST_MOBILE in local.properties", Toast.LENGTH_SHORT).show()
         } else {
-            otpConsent.start()
+            if (!viewModel.autoSubmitsOtp) otpConsent.start()
             viewModel.sendOtp(uid, mobile)
         }
     }
