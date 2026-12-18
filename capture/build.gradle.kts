@@ -15,7 +15,7 @@ plugins {
 
 android {
     namespace = "app.gov.uidai.capture"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 28
@@ -235,7 +235,7 @@ dependencies {
     implementation(libs.play.services.auth.api.phone)
 
     // Face capture (Mitra faceRdModule AAR, served from /local-repo)
-    implementation("com.uidai:facerd:1.0.0@aar")
+    implementation("com.uidai:facerd:1.0.1@aar")
     implementation(project(":facerd-compat"))
     implementation(libs.mlkit.face.detection)
     implementation(libs.guava)

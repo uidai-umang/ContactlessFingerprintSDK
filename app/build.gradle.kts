@@ -8,7 +8,7 @@ plugins {
 
 android {
     namespace = "in.gov.uidai.contactlessfingersdk"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "in.gov.uidai.contactlessfingersdk_sita"
@@ -33,7 +33,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
 
-    // faceRdModule AAR opens its liveness model (faceliveness_v4.0.0.txt) with openFd (same as Mitra).
+    // faceRdModule AAR opens its liveness model (faceliveness_v5.0.0.txt) with openFd (same as Mitra).
     androidResources {
         noCompress += "txt"
     }
