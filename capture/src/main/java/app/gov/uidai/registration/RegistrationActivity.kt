@@ -35,6 +35,7 @@ import app.gov.uidai.capture.ui.consent.ConsentScreen
 import app.gov.uidai.capture.ui.settings.DebugSettingsScreen
 import app.gov.uidai.capture.usecase.factory.ImageProcessorFactory
 import app.gov.uidai.capture.utils.MainThreadWatchdog
+import app.gov.uidai.face.ui.FaceAuthScreen
 import app.gov.uidai.registration.connectivity.ConnectivityObserver
 import app.gov.uidai.registration.connectivity.ui.NoInternetScreen
 import app.gov.uidai.registration.connectivity.ui.UnderMaintenanceScreen
@@ -300,7 +301,18 @@ class RegistrationActivity : ComponentActivity() {
                                 DashboardRoute(
                                     operatorId = operatorId,
                                     onNavigateUp = { navController.navigateUp() },
-                                    onNewCollection = { navController.navigate(Routes.UidEntry.route) }
+                                    onNewCollection = { navController.navigate(Routes.UidEntry.route) },
+                                    onFaceAuth = { navController.navigate(Routes.FaceAuth.route) }
+                                )
+                            }
+                            composable(Routes.FaceAuth.route) {
+                                FaceAuthScreen(
+                                    onNavigateUp = { navController.navigateUp() },
+                                    onAuthenticated = { _ ->
+                                        // TODO: navigate to the participant ID screen (with the
+                                        //  reference ID) once that screen exists.
+                                        navController.navigateUp()
+                                    }
                                 )
                             }
                         }

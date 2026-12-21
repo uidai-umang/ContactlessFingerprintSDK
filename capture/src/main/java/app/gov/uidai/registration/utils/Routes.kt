@@ -46,6 +46,9 @@ sealed class Routes(val route: String) {
         fun createRoute(operatorId: String) = "$PATH_DASHBOARD/$operatorId"
     }
 
+    // No arguments: the Aadhaar number is typed on the screen, never put in a route.
+    data object FaceAuth : Routes(PATH_FACE_AUTH)
+
     companion object {
         private const val PATH_REGISTER_OPERATOR = "register_operator"
         private const val PATH_UID_ENTRY = "uid_entry"
@@ -56,6 +59,7 @@ sealed class Routes(val route: String) {
         private const val PATH_CAPTURE_LOOP = "capture_loop"
         private const val PATH_USER_INFO = "user_info"
         private const val PATH_DASHBOARD = "dashboard"
+        private const val PATH_FACE_AUTH = "face_auth"
         const val ARG_UID_HASH = "uidHash"
         const val ARG_OPERATOR_ID = "operatorId"
         const val ARG_REF_ID = "refId"

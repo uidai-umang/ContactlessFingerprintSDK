@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Female
 import androidx.compose.material.icons.filled.Male
 import androidx.compose.material.icons.filled.Transgender
@@ -38,6 +39,7 @@ import app.gov.uidai.registration.model.dashboard.DashboardOverviewResponse
 import app.gov.uidai.registration.ui.dashboard.components.DashColors
 import app.gov.uidai.registration.ui.dashboard.components.HeroBannerCard
 import app.gov.uidai.registration.ui.dashboard.components.WhiteSectionCard
+import app.gov.uidai.registration.ui.theme.AppButton
 import app.gov.uidai.registration.ui.theme.Colors
 
 private val AGE_GROUPS = listOf(
@@ -51,6 +53,7 @@ private val AGE_GROUPS = listOf(
 fun OverviewTab(
     overview: DashboardOverviewResponse?,
     isLoading: Boolean,
+    onFaceAuth: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -60,6 +63,9 @@ fun OverviewTab(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Outside the overview==null early return so it works without the dashboard API.
+        AppButton(text = "Face auth (resident)", icon = Icons.Default.Face, onClick = onFaceAuth)
+
         if (isLoading && overview == null) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 CircularProgressIndicator()

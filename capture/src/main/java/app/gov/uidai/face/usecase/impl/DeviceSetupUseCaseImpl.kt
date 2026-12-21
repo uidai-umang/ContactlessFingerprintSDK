@@ -1,0 +1,50 @@
+package app.gov.uidai.face.usecase.impl
+
+import app.gov.uidai.face.log.FaceAuthLog
+import app.gov.uidai.face.model.FaceAuthError
+import app.gov.uidai.face.model.faceAuthError
+import app.gov.uidai.face.model.toApiError
+import app.gov.uidai.face.repository.AuaApprovalRepository
+import app.gov.uidai.face.sdk.FaceAuthSdk
+import app.gov.uidai.face.sdk.SdkState
+import app.gov.uidai.face.usecase.DeviceSetupUseCase
+import app.gov.uidai.registration.data.remote.network.ApiResult
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import javax.inject.Inject
+
+class DeviceSetupUseCaseImpl @Inject constructor(
+    private val sdk: FaceAuthSdk,
+    private val approvals: AuaApprovalRepository,
+    private val log: FaceAuthLog
+) : DeviceSetupUseCase {
+
+    // One registration at a time: the SDK holds a single device identity.
+    private val mutex = Mutex()
+
+    override suspend fun ensureReady(forceRegistration: Boolean): ApiResult<Unit> = mutex.withLock {
+        try {
+            if (forceRegistration || sdk.state() == SdkState.NOT_REGISTERED) {
+                log.log(state = "REGISTERING", code = null, txnId = null)
+                // The payload and approval are opaque and only ever passed straight through.
+                val payload = sdk.initiateRegistration()
+                val approval = when (val result = approvals.approve(payload)) {
+                    is ApiResult.Success -> result.data
+                    is ApiResult.Error -> return@withLock fail(result.faceAuthError())
+                }
+                sdk.completeRegistration(approval)
+                log.log(state = "REGISTERED", code = null, txnId = null)
+            }
+            sdk.init()
+            log.log(state = "READY", code = null, txnId = null)
+            ApiResult.Success(Unit)
+        } catch (e: FaceAuthError) {
+            fail(e)
+        }
+    }
+
+    private fun fail(error: FaceAuthError): ApiResult.Error {
+        log.log(state = "SETUP_FAILED", code = error.code, txnId = null)
+        return error.toApiError()
+    }
+}

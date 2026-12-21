@@ -51,6 +51,7 @@ fun DashboardRoute(
     operatorId: String,
     onNavigateUp: () -> Unit,
     onNewCollection: () -> Unit,
+    onFaceAuth: () -> Unit,
     residentPseudonymId: String = "",
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
@@ -172,7 +173,8 @@ fun DashboardRoute(
             ) { page ->
                 DashboardContent(
                     tab = DashboardTab.entries[page],
-                    uiState = uiState
+                    uiState = uiState,
+                    onFaceAuth = onFaceAuth
                 )
             }
         }
@@ -198,12 +200,14 @@ fun DashboardRoute(
 @Composable
 private fun DashboardContent(
     tab: DashboardTab,
-    uiState: DashboardUiState
+    uiState: DashboardUiState,
+    onFaceAuth: () -> Unit
 ) {
     when (tab) {
         DashboardTab.OVERVIEW -> OverviewTab(
             overview = uiState.overview,
-            isLoading = uiState.isOverviewLoading
+            isLoading = uiState.isOverviewLoading,
+            onFaceAuth = onFaceAuth
         )
 
         DashboardTab.DIVERSITY -> DiversityTab(
