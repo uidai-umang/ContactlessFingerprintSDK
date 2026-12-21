@@ -11,17 +11,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Female
 import androidx.compose.material.icons.filled.Male
 import androidx.compose.material.icons.filled.Transgender
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,7 +39,6 @@ import app.gov.uidai.registration.ui.dashboard.components.DashColors
 import app.gov.uidai.registration.ui.dashboard.components.HeroBannerCard
 import app.gov.uidai.registration.ui.dashboard.components.WhiteSectionCard
 import app.gov.uidai.registration.ui.theme.Colors
-import app.gov.uidai.registration.ui.theme.Spacing
 
 private val AGE_GROUPS = listOf(
     "5-17" to Color(0xFFEDF7FD),
@@ -56,9 +51,7 @@ private val AGE_GROUPS = listOf(
 fun OverviewTab(
     overview: DashboardOverviewResponse?,
     isLoading: Boolean,
-    onFaceCapture: () -> Unit,
-    modifier: Modifier = Modifier,
-    onFaceRegisterDebug: (() -> Unit)? = null
+    modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier
@@ -67,11 +60,6 @@ fun OverviewTab(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Outside the overview==null early return so it works without the dashboard API.
-        FaceCaptureButton(text = "Face Capture", onClick = onFaceCapture)
-        // Debug builds only (null in release).
-        onFaceRegisterDebug?.let { FaceCaptureButton(text = "Face Register (debug)", onClick = it) }
-
         if (isLoading && overview == null) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 CircularProgressIndicator()
@@ -178,25 +166,6 @@ fun OverviewTab(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun FaceCaptureButton(text: String, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(Spacing.Huge),
-        shape = RoundedCornerShape(10.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = Colors.Button.Primary,
-            contentColor = Colors.Button.OnPrimary
-        )
-    ) {
-        Icon(imageVector = Icons.Default.Face, contentDescription = null)
-        Spacer(modifier = Modifier.width(Spacing.S))
-        Text(text = text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

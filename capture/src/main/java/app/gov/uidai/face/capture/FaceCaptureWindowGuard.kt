@@ -1,33 +1,18 @@
 package app.gov.uidai.face.capture
 
-import android.app.Activity
-import android.app.Application
-import android.os.Bundle
+import android.view.Window
 import android.view.WindowManager
-import com.uidai.facedetection.FaceAuthPreviewActivity
 
-/** Adds FLAG_SECURE to the AAR's capture screen (it doesn't set it itself). */
+/** FLAG_SECURE for face capture and result screens (no screenshots, recents thumbnail or casting). */
 object FaceCaptureWindowGuard {
-    @Volatile private var installed = false
 
-    fun install(app: Application) {
-        if (installed) return
-        synchronized(this) {
-            if (installed) return
-            app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
-                    if (activity is FaceAuthPreviewActivity) {
-                        activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    }
-                }
-                override fun onActivityStarted(activity: Activity) {}
-                override fun onActivityResumed(activity: Activity) {}
-                override fun onActivityPaused(activity: Activity) {}
-                override fun onActivityStopped(activity: Activity) {}
-                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
-                override fun onActivityDestroyed(activity: Activity) {}
-            })
-            installed = true
-        }
+    /**
+     * Adds FLAG_SECURE to [window]. Returns a release function that clears it again, unless the
+     * window was already secure before this call.
+     */
+    fun secure(window: Window): () -> Unit {
+        val wasSecure = window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        return { if (!wasSecure) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
 }

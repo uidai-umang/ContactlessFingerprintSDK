@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Parked (unused) until the PID-submission API is known. */
 @Singleton
 class GatewayCaller @Inject constructor(
     private val api: FaceGatewayApi,

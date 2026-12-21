@@ -17,12 +17,6 @@
             android:name="app.gov.uidai.registration.RegistrationActivity"
             android:exported="false"
             android:theme="@style/Theme.AppCompat.NoActionBar" />
-
-        <!-- faceRdModule AAR declares this exported="true"; keep it internal. -->
-        <activity
-            android:name="com.uidai.facedetection.FaceAuthPreviewActivity"
-            android:exported="false"
-            tools:replace="android:exported" />
     </application>
 
 </manifest>

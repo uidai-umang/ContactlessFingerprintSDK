@@ -32,11 +32,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
-
-    // faceRdModule AAR opens its liveness model (faceliveness_v5.0.0.txt) with openFd (same as Mitra).
-    androidResources {
-        noCompress += "txt"
-    }
 }
 
 dependencies {

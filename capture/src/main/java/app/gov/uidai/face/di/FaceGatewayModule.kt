@@ -6,7 +6,6 @@ import app.gov.uidai.capture.BuildConfig
 import app.gov.uidai.face.config.FaceConfig
 import app.gov.uidai.face.crypto.EnvelopeCipher
 import app.gov.uidai.face.crypto.GatewayKeyStore
-import app.gov.uidai.face.crypto.PidCipher
 import app.gov.uidai.face.data.remote.api.FaceGatewayApi
 import app.gov.uidai.face.data.remote.network.DeviceIdProvider
 import app.gov.uidai.face.data.remote.network.GatewayHeaderInterceptor
@@ -39,9 +38,6 @@ object FaceGatewayModule {
     @Provides @Singleton
     fun provideEnvelopeCipher(config: FaceConfig, keyStore: GatewayKeyStore): EnvelopeCipher =
         EnvelopeCipher(config) { keyStore.privateKey() }
-
-    @Provides @Singleton
-    fun providePidCipher(config: FaceConfig): PidCipher = PidCipher(config)
 
     @Provides @Singleton
     fun provideGatewayRequestFactory(

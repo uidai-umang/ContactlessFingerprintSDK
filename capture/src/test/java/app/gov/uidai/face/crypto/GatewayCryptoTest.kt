@@ -24,10 +24,6 @@ class GatewayCryptoTest {
         assertEquals("BgWgIksdtpAYxfxi+gvwvsIZuaL3p5RNvhtxoucq3Oo=", env.thumbprint)
     }
 
-    @Test fun pidCiIsCertExpiry() {
-        assertEquals("20250825", PidCipher(FaceConfig(staging = true)).ci)
-    }
-
     @Test fun gcmRoundTripWithAndWithoutAad() {
         val key = GatewayCrypto.newSessionKey()
         val msg = "hello".toByteArray()
@@ -60,11 +56,6 @@ class GatewayCryptoTest {
         )
         val env = EnvelopeCipher(FaceConfig(staging = true)) { kp.private }
         assertArrayEquals(plain, env.open(GatewayCrypto.b64(gcm(plain)), meta))
-    }
-
-    @Test fun embeddingLength() {
-        val bytes = GatewayCrypto.unb64(EmbeddingEncoder.encode(FloatArray(512)))
-        assertEquals(64 + 2048, bytes.size)
     }
 
     @Test fun base64DefaultMatchesAndroidShape() {

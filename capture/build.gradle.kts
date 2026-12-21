@@ -95,7 +95,7 @@ androidComponents {
     onVariants { variant ->
 //        val key = "BACKEND_URL_${variant.buildType.orEmpty().uppercase()}"
         val key = "BACKEND_URL"
-        listOf("FACE_TEST_UID", "FACE_TEST_MOBILE", "FACE_MODEL_KEY", "FACE_MODEL_IV").forEach { key ->
+        listOf("FACE_TEST_UID").forEach { key ->
             variant.buildConfigFields?.put(
                 key,
                 providers.provider {
@@ -232,15 +232,6 @@ dependencies {
     implementation(libs.androidx.security.crypto)
     implementation(libs.protobuf.javalite)
     implementation(libs.play.integrity)
-    implementation(libs.play.services.auth.api.phone)
-
-    // Face capture (Mitra faceRdModule AAR, served from /local-repo)
-    implementation("com.uidai:facerd:1.0.1@aar")
-    implementation(project(":facerd-compat"))
-    // Face auth alignment (Mitra's openCVLibrary343 Java wrapper; libopencv_java3.so in src/main/jniLibs)
-    implementation("com.uidai:opencv:3.4.3@aar")
-    implementation(libs.mlkit.face.detection)
-    implementation(libs.guava)
 }
 
 afterEvaluate {

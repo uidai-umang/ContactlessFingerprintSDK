@@ -1,15 +1,7 @@
 package app.gov.uidai.registration.ui.dashboard
 
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.gov.uidai.capture.BuildConfig
-import app.gov.uidai.face.capture.FaceCaptureResult
-import app.gov.uidai.face.capture.ModelKeyStore
-import app.gov.uidai.face.config.FaceConfig
-import app.gov.uidai.face.data.remote.network.GatewayError
-import app.gov.uidai.face.model.FaceAuthException
-import app.gov.uidai.face.usecase.FaceAuthUseCase
 import app.gov.uidai.registration.data.remote.network.ApiResult
 import app.gov.uidai.registration.model.DashboardTab
 import app.gov.uidai.registration.model.DashboardUiState
@@ -24,10 +16,7 @@ import javax.inject.Inject
 
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
-    private val dashboardUseCase: DashboardUseCase,
-    val faceConfig: FaceConfig,
-    private val modelKeyStore: ModelKeyStore,
-    private val faceAuthUseCase: FaceAuthUseCase
+    private val dashboardUseCase: DashboardUseCase
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DashboardUiState())
@@ -162,40 +151,6 @@ class DashboardViewModel @Inject constructor(
 
     fun clearError() {
         _uiState.update { it.copy(error = null) }
-    }
-
-    /** Debug builds: seed the liveness-model key/IV from local.properties (empty in release). */
-    fun prepareFaceCapture() {
-        val key = BuildConfig.FACE_MODEL_KEY
-        val iv = BuildConfig.FACE_MODEL_IV
-        if (key.isNotBlank() && iv.isNotBlank()) modelKeyStore.save(key, iv)
-    }
-
-    /**
-     * Debug harness: TOKENUPGRADE with FACE_TEST_UID (empty in release, so this is a no-op there).
-     * Logs ONLY status, error code and requestId: never the image, embedding, PID, UID or tokens.
-     */
-    fun authenticateFace(capture: FaceCaptureResult.Captured) {
-        val uid = BuildConfig.FACE_TEST_UID
-        if (uid.isBlank()) {
-            Log.d(FACE_AUTH_TAG, "status=SKIPPED code=no_test_uid")
-            return
-        }
-        viewModelScope.launch {
-            val line = when (val result = faceAuthUseCase.authenticate(uid, capture)) {
-                is ApiResult.Success -> "status=SUCCESS"
-                is ApiResult.Error -> when (val data = result.errorData) {
-                    is FaceAuthException -> "status=ERROR code=${data.code}"
-                    is GatewayError -> "status=ERROR http=${result.code} code=${data.code} requestId=${data.requestId}"
-                    else -> "status=ERROR http=${result.code}"
-                }
-            }
-            Log.d(FACE_AUTH_TAG, line)
-        }
-    }
-
-    private companion object {
-        const val FACE_AUTH_TAG = "FaceAuth"
     }
 }
 
