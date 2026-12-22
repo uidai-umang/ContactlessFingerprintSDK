@@ -1,5 +1,74 @@
 # Decisions
 
+## 2026-12-22 — Real FaceAuth SDK 1.2.4 wired in; AUA approval signed in the app (temporary)
+
+**Decision:** `com.uidai.faceauth:face-auth-sdk:1.2.4` (GitHub Packages
+`UIDAITechCenter/FaceRdOfflineAuthSDK`, credentials `GITHUB_USER` /
+`GITHUB_TOKEN` from local.properties) is now bound behind `FaceAuthSdk` via
+`UidaiFaceAuthSdk`, which replaces `UnavailableFaceAuthSdk` (deleted). Where the
+PDF guide (v3) differs from UIDAI's sample repo (`docs/` + `MainActivity.kt`),
+we follow the sample and the SDK's actual classes. The differences are in
+`docs/faceauth_sdk_wiring_report.md`.
+
+**The AUA private key is in the app, temporarily, for both build types.**
+This goes against UIDAI's guidance ("the private key must never be inside the
+mobile app"). `LocalAuaApprovalRepository` ports the sample's `signJson` /
+`verifyDeviceSignature` / `signJsonPayload` / `sha256Base64` and signs the
+registration approval on the phone with `FACE_AUA_PRIVATE_KEY_STAGING`
+(debug) or `FACE_AUA_PRIVATE_KEY_PROD` (release), read from local.properties.
+Today both hold the sample's staging key (AUA code `uidai_face_sdk_stg_l1`).
+**The key must move to the UIDAI AUA service before release.** Swapping it
+is one `@Binds` in `FaceBindingModule`: bind an API-backed
+`AuaApprovalRepository` (`NotConfiguredAuaApprovalRepository` is kept as the
+placeholder) and delete `LocalAuaApprovalRepository`.
+
+**Why:** the UIDAI approval API does not exist yet, and without an approval
+the SDK cannot register a device, so no part of the flow can run. Signing
+locally unblocks registration, `init()` and capture now, behind the same
+interface the server call will use.
+
+**Shape:**
+- `face/config/FaceAuthEnvironmentConfig` is the only reader of the
+  `FACE_AUA_*` BuildConfig fields. Debug uses `Environment.STAGING` plus the
+  _STAGING pair; release uses `Environment.PROD` plus the _PROD pair. Gradle
+  fills only the pair for the variant's build type (the other pair is `""`), so
+  a release APK never carries the staging key and vice versa. A missing value is
+  `""`, which means `AuaKeyNotConfigured`.
+- `FaceAuthSdk` now mirrors the real API: `state()` (NOT_REGISTERED / READY),
+  `prefetch()` (called from `Application.onCreate`), `initiateRegistration()`
+  (payload as JSON), `completeRegistration(signedJson)`, `clearRegistration()`,
+  `init(onProgress)`, `capturePid(activity, uid, txnId): PidBlock(xml, json)`.
+- PID-only capture: `AuthParams(skipFaceMatching = true, generatePid = true,
+  returnCapturedImage = false, txnId, uid, language = "en")`, reference image
+  `""`. No `generatePidBlock()`: in this mode the SDK builds the PID itself
+  and `onReady` never fires (checked in the SDK bytecode). The sample's
+  `onReady { generatePidBlock() }` never runs.
+- SDK errors map by code, following the sample's `docs/4-error-codes.md`
+  (`FaceAuthErrorMapper`). **410 → `RegistrationExpired`**: `FaceAuthUseCase`
+  runs a forced device setup (`clearRegistration()`, register, `init`) once
+  and retries capture once. The PDF-only error names (TOKEN_EXPIRED,
+  PID_ENCRYPTION_FAILED, ATTESTATION_FAILED, ...) don't exist in the SDK and
+  are gone.
+- Device signature check fails → `DeviceSignatureInvalid`, and nothing is
+  signed (the sample only logs it and signs anyway). The SDK generates the
+  device key as RSA and always sends `algo: "RS256"`, so the sample's
+  SHA256withRSA check holds. Decoded AUA key bytes are zeroed after use.
+- `PidAuthRepository.authenticate(uid, PidBlock, txnId)` is still
+  NotConfigured. `FaceAuthResult.referenceId` is the code from UIDAI's AuthRes,
+  returned by the AUA service.
+
+**Data rules (unchanged, extended):** the UID, PID (xml/json), registration
+payload, approval, signatures and key are never logged. None of the sample's
+logging was ported. `PidBlock` and `FaceAuthEnvironmentConfig` override
+`toString()` to leave out the PID and the key.
+
+**Verified:** `:app:assembleDebug`, `:capture:compileReleaseKotlin`, and
+`:capture:testDebugUnitTest` (37 tests, 0 failures: 36 face tests, including
+new signer and error-mapper tests). Kotlin stayed at 2.2.10: it reads the
+SDK's 2.3.21 metadata, and the SDK pulls `kotlin-stdlib` up to 2.3.21 at
+runtime. **Coding and build only: not run on a device.**
+
+---
 ## 2026-12-21 — UIDAI FaceAuth SDK replaces the Mitra face path (behind our own interface)
 
 **Decision:** Resident face auth moves from Mitra's path (OTP-based
