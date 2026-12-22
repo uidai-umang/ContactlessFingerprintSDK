@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+    <trust-anchors>
+        <certificates src="@raw/root"/>
+        <certificates src="@raw/intermediate"/>
+        <certificates src="system"/>
+    </trust-anchors>
+   </base-config>
+
+    <domain-config>
+    <domain includeSubdomains="true">facerd-stage.uidai.gov.in</domain>
+    <domain includeSubdomains="true">mukham-sandbox.uidai.gov.in</domain>
+    <domain includeSubdomains="true">facerd-preprod.uidai.gov.in</domain>
+    <domain includeSubdomains="true">mukham.uidai.gov.in</domain>
+
+    <pin-set expiration="2027-12-31">
+        <pin digest="SHA-256">kn/KEgqRqxysH937Tp2SnwFtb9cMYmbVehMsZcR2900=</pin>
+        <pin digest="SHA-256">N2oacIKlk9zMINVh0Rnpq40w8RzDIdCjf6QfDfKE4Bw=</pin>
+        <pin digest="SHA-256">qvzNg6+PS7JbCFR+FL+eAfFZOiN6pXXsH1tc9auHlF8=</pin>
+    </pin-set>
+    </domain-config>
+
+
+    <!-- Inherited from face-auth-sdk. Present only because declaring an
+         app-level config overrides the SDK's. Values MUST match
+         face-auth-sdk/src/main/res/xml/network_security_config.xml
+         and the OkHttp CertificatePinner. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">api.github.com</domain>
+        <pin-set expiration="2027-07-29">
+            <!-- Sectigo Public Server Authentication CA DV E36 (intermediate, valid to 2036) -->
+            <pin digest="SHA-256">ZSagvDzjltLkewXEBuDxIzpW/dpVw1Juvvmd0hhkzdY=</pin>
+            <!-- Sectigo Public Server Authentication Root E46 (root, valid to 2038) -->
+            <pin digest="SHA-256">sLVjNUaFYfW7n6EtgBeEpjOlcnBdNPMrZDRF36iwBdE=</pin>
+        </pin-set>
+    </domain-config>
+
+</network-security-config>
+
