@@ -16,11 +16,15 @@ fun pid(tag: String = "pid") = PidBlock(xml = "<Pid>$tag</Pid>", json = "{\"pid\
 /** The use cases only pass the Activity through; never touched in these tests. */
 val testActivity = Activity()
 
-/** Records every call in order. [captures] supplies capturePid outcomes, one per call. */
+/**
+ * Records every call in order. [captures] supplies capturePid outcomes, one per call.
+ * [failures] makes a call (by its name in [calls]) throw the given error.
+ */
 class FakeFaceAuthSdk(
     var sdkState: SdkState = SdkState.READY,
     private val payload: String = "registration-payload",
-    captures: List<Result<PidBlock>> = listOf(Result.success(pid()))
+    captures: List<Result<PidBlock>> = listOf(Result.success(pid())),
+    private val failures: Map<String, FaceAuthError> = emptyMap()
 ) : FaceAuthSdk {
     val calls = mutableListOf<String>()
     val captureTxnIds = mutableListOf<String>()
@@ -31,6 +35,7 @@ class FakeFaceAuthSdk(
 
     override fun state(): SdkState {
         calls += "state"
+        failures["state"]?.let { throw it }
         return sdkState
     }
 
@@ -40,11 +45,13 @@ class FakeFaceAuthSdk(
 
     override suspend fun initiateRegistration(): String {
         calls += "initiate"
+        failures["initiate"]?.let { throw it }
         return payload
     }
 
     override suspend fun completeRegistration(signedJson: String) {
         calls += "complete"
+        failures["complete"]?.let { throw it }
         completedApproval = signedJson
         sdkState = SdkState.READY
     }
@@ -56,6 +63,7 @@ class FakeFaceAuthSdk(
 
     override suspend fun init(onProgress: (String) -> Unit) {
         calls += "init"
+        failures["init"]?.let { throw it }
     }
 
     override suspend fun capturePid(activity: Activity, uid: String, txnId: String): PidBlock {

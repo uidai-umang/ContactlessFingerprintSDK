@@ -29,23 +29,31 @@ class DeviceSetupUseCaseImpl @Inject constructor(
                 sdk.clearRegistration()
                 log.log(state = "REGISTRATION_CLEARED", code = null, txnId = null)
             }
-            if (forceRegistration || sdk.state() == SdkState.NOT_REGISTERED) {
+            if (forceRegistration || step("state") { sdk.state() } == SdkState.NOT_REGISTERED) {
                 log.log(state = "REGISTERING", code = null, txnId = null)
                 // The payload and approval are opaque and only ever passed straight through.
-                val payload = sdk.initiateRegistration()
+                val payload = step("initiateRegistration") { sdk.initiateRegistration() }
                 val approval = when (val result = approvals.approve(payload)) {
                     is ApiResult.Success -> result.data
-                    is ApiResult.Error -> return@withLock fail(result.faceAuthError())
+                    is ApiResult.Error -> return@withLock fail(result.faceAuthError().apply { step = "approve" })
                 }
-                sdk.completeRegistration(approval)
+                step("completeRegistration") { sdk.completeRegistration(approval) }
                 log.log(state = "REGISTERED", code = null, txnId = null)
             }
-            sdk.init()
+            step("init") { sdk.init() }
             log.log(state = "READY", code = null, txnId = null)
             ApiResult.Success(Unit)
         } catch (e: FaceAuthError) {
             fail(e)
         }
+    }
+
+    /** Runs one setup step; a [FaceAuthError] from it leaves tagged with [name]. */
+    private inline fun <T> step(name: String, block: () -> T): T = try {
+        block()
+    } catch (e: FaceAuthError) {
+        e.step = name
+        throw e
     }
 
     private fun fail(error: FaceAuthError): ApiResult.Error {

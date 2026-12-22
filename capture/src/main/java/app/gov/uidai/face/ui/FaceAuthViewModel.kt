@@ -21,7 +21,8 @@ sealed interface FaceAuthUiState {
     data object Capturing : FaceAuthUiState
     data object Authenticating : FaceAuthUiState
     data class Success(val referenceId: String) : FaceAuthUiState
-    data class Error(val code: String, val retryable: Boolean) : FaceAuthUiState
+    /** [step]: the failing device-setup step, if any; shown in debug builds only. */
+    data class Error(val code: String, val retryable: Boolean, val step: String? = null) : FaceAuthUiState
 }
 
 val FaceAuthUiState.isBusy: Boolean
@@ -73,5 +74,5 @@ class FaceAuthViewModel @Inject constructor(
         FaceAuthStep.AUTHENTICATING -> FaceAuthUiState.Authenticating
     }
 
-    private fun FaceAuthError.toUiState() = FaceAuthUiState.Error(code = code, retryable = retryable)
+    private fun FaceAuthError.toUiState() = FaceAuthUiState.Error(code = code, retryable = retryable, step = step)
 }

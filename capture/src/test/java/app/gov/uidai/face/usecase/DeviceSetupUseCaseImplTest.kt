@@ -1,5 +1,7 @@
 package app.gov.uidai.face.usecase
 
+import app.gov.uidai.face.model.FaceAuthError
+import app.gov.uidai.face.model.faceAuthError
 import app.gov.uidai.face.sdk.SdkState
 import app.gov.uidai.face.usecase.impl.DeviceSetupUseCaseImpl
 import app.gov.uidai.registration.data.remote.network.ApiResult
@@ -60,5 +62,35 @@ class DeviceSetupUseCaseImplTest {
             .ensureReady()
 
         assertTrue(log.lines.none { "secret" in it })
+    }
+
+    @Test fun eachFailingStepIsNamed() = runBlocking {
+        val cases = mapOf(
+            "state" to "state",
+            "initiate" to "initiateRegistration",
+            "complete" to "completeRegistration",
+            "init" to "init"
+        )
+        for ((call, step) in cases) {
+            val sdk = FakeFaceAuthSdk(
+                sdkState = SdkState.NOT_REGISTERED,
+                failures = mapOf(call to FaceAuthError.Network(904))
+            )
+
+            val result = DeviceSetupUseCaseImpl(sdk, FakeAuaApprovalRepository(), log).ensureReady()
+
+            val error = (result as ApiResult.Error).faceAuthError()
+            assertEquals(call, "NETWORK_904", error.code)
+            assertEquals(call, step, error.step)
+        }
+    }
+
+    @Test fun approvalFailureIsNamedApprove() = runBlocking {
+        val sdk = FakeFaceAuthSdk(sdkState = SdkState.NOT_REGISTERED)
+        val approvals = FakeAuaApprovalRepository(ApiResult.Error(message = "down", code = 503))
+
+        val result = DeviceSetupUseCaseImpl(sdk, approvals, log).ensureReady()
+
+        assertEquals("approve", (result as ApiResult.Error).faceAuthError().step)
     }
 }

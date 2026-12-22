@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.gov.uidai.capture.BuildConfig
 import app.gov.uidai.face.capture.FaceCaptureWindowGuard
 import app.gov.uidai.registration.ui.theme.AppButton
 import app.gov.uidai.registration.ui.theme.Colors
@@ -170,7 +171,7 @@ private fun ColumnScope.FaceAuthStatus(state: FaceAuthUiState) {
         FaceAuthUiState.Capturing -> "Capturing face..."
         FaceAuthUiState.Authenticating -> "Authenticating..."
         is FaceAuthUiState.Success -> "Authenticated. Reference ID: ${state.referenceId}"
-        is FaceAuthUiState.Error -> "${errorText(state.code)} (${state.code})"
+        is FaceAuthUiState.Error -> "${errorText(state.code)} (${errorDetail(state)})"
     }
     val color = when (state) {
         is FaceAuthUiState.Error -> MaterialTheme.colorScheme.error
@@ -182,6 +183,10 @@ private fun ColumnScope.FaceAuthStatus(state: FaceAuthUiState) {
     }
     Text(text = text, style = MaterialTheme.typography.bodyLarge, color = color)
 }
+
+/** The code, plus the failing setup step in debug builds: "NETWORK_904 @ initiateRegistration". */
+private fun errorDetail(state: FaceAuthUiState.Error): String =
+    if (BuildConfig.DEBUG && state.step != null) "${state.code} @ ${state.step}" else state.code
 
 private fun errorText(code: String): String = when (code) {
     "INVALID_UID" -> "Enter a valid 12-digit Aadhaar number."

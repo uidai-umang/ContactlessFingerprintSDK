@@ -119,6 +119,20 @@ androidComponents {
                 )
             }
         }
+        // FACE_SDK_ENV: FaceAuth SDK environment for debug builds (STAGING / PRE_PROD / PROD,
+        // default STAGING). Release always uses PROD, so it gets "".
+        variant.buildConfigFields?.put(
+            "FACE_SDK_ENV",
+            providers.provider {
+                val env = if (variant.buildType == "debug") {
+                    localProperties.getProperty("FACE_SDK_ENV")?.trim()?.uppercase()?.takeIf { it.isNotEmpty() } ?: "STAGING"
+                } else ""
+                if (env.isNotEmpty() && env !in listOf("STAGING", "PRE_PROD", "PROD")) {
+                    throw GradleException("FACE_SDK_ENV in local.properties must be STAGING, PRE_PROD or PROD (was $env).")
+                }
+                BuildConfigField("String", "\"$env\"", null)
+            }
+        )
         variant.buildConfigFields?.put(
             "BACKEND_URL",
             providers.provider {

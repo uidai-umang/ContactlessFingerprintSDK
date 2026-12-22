@@ -9,6 +9,13 @@ import app.gov.uidai.registration.data.remote.network.ApiResult
  */
 sealed class FaceAuthError(val code: String, message: String, val retryable: Boolean) : Exception(message) {
 
+    /**
+     * The DeviceSetupUseCase step that failed (state, initiateRegistration, approve,
+     * completeRegistration, init), or null. Diagnostic: the UI shows it in debug builds only.
+     */
+    var step: String? = null
+        internal set
+
     // FaceAuth SDK
     /** 410: the device certificate (365 days) expired. Recovered by clearRegistration() + registering again. */
     class RegistrationExpired : FaceAuthError("REGISTRATION_EXPIRED", "Device registration expired", retryable = true)
