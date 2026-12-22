@@ -1,5 +1,89 @@
 # Decisions
 
+## 2026-12-21 — UIDAI FaceAuth SDK replaces the Mitra face path (behind our own interface)
+
+**Decision:** Resident face auth moves from Mitra's path (OTP-based
+DEVICEVERIFY / DEVICEREGISTRATION, the faceRdModule capture AAR, and our own
+align → embed → PID → TOKENUPGRADE pipeline) to the UIDAI FaceAuth SDK
+(`com.uidai.faceauth:face-auth-sdk:1.2.0`; reference: *FaceAuth SDK
+Integration Guide v3*, kept outside the repo). The flow is now: one-time
+device registration (SDK payload → AUA approval → SDK), `init()`, then
+PID-only capture (`skipFaceMatching = true`, `generatePid = true`). The PID
+block goes unchanged to a PID-auth API, which returns a reference ID.
+
+**Why:**
+- **No mobile number or SIM.** Mitra registers the device by sending an OTP
+  to the resident's mobile and reading it from SMS. Our devices are held by
+  operators, and they authenticate many residents. There is no resident SIM
+  on the device, and an operator's phone number is not the resident's. The
+  SDK registers the *device* with UIDAI through the AUA backend, with no
+  mobile or OTP anywhere.
+- **Operator-held device.** Registration is per device installation, not per
+  resident. After that, each resident needs only their Aadhaar number and a
+  live face capture.
+- **Less to own.** The SDK does liveness, capture, PID building and
+  encryption, and holds the device keys in the TEE. The OpenCV wrapper and
+  `.so` files (~29 MB), the encrypted embedding model (24 MB), the capture
+  AAR and its shims, and the expired-certificate PID encryption we inherited
+  from Mitra all go.
+
+**Shape:** `face/sdk/FaceAuthSdk` is our own interface that mirrors the
+guide's API as suspend functions. `UnavailableFaceAuthSdk`, which throws
+`FaceAuthError.SdkUnavailable`, is bound until the artifact is available. It
+will then be replaced by a `UidaiFaceAuthSdk` adapter (planned calls are in
+`docs/faceauth_sdk_integration_report.md`). Until then, the GitHub Packages
+repository and the dependency are deliberately not in the build.
+`AuaApprovalRepository` and `PidAuthRepository` are contracts with
+NotConfigured implementations that return typed errors.
+`DeviceSetupUseCase` registers only when the SDK reports NOT_REGISTERED, or
+when forced. `FaceAuthUseCase` re-registers once and retries once on
+TOKEN_EXPIRED or PID_ENCRYPTION_FAILED, as the guide recommends. The UI is
+`FaceAuthScreen`, reached from the Dashboard entry "Face auth (resident)".
+
+**Data rules:** the UID, PID, image, tokens and approval are never logged,
+persisted or cached. The Aadhaar number lives only in the screen's
+composition (`remember`, not `rememberSaveable`), is masked, and is cleared
+on success. `FaceAuthLog` can only take a state, an error code and a txnId,
+and logs only in debug builds. The PID string goes to `PidAuthRepository`
+unchanged, and a unit test checks this.
+
+**Parked, not deleted: the Mitra gateway layer** (`GatewayCaller`,
+`FaceGatewayApi`, `GatewayAction`, `GatewayHeaderInterceptor`,
+`GatewayRequestFactory`, `GatewayModels`, `GatewayCrypto`, `EnvelopeCipher`,
+`GatewayCerts`, `GatewayKeyStore`, `DeviceIdProvider`,
+`PlayIntegrityProvider`, `FaceSecureStore`, `FaceGatewayModule`, the protobuf
+definitions, `GatewayCryptoTest`). It still compiles but nothing calls it.
+The PID-submission API is not known yet, and if it turns out to be a Mitra
+gateway action, this envelope, pinning and header code is what it needs.
+Delete it once that API is settled. `FaceConfig` keeps only what this layer
+uses.
+
+**Removed:** the OTP registration flow, faceRdModule AAR, `:facerd-compat`
+and shims, OpenCV, the embedding model, our PID pipeline, TOKENUPGRADE, the
+`local-repo` Maven repository, `play-services-auth-api-phone`, ML Kit face
+detection and Guava (both only for the AAR), the `FaceAuthPreviewActivity`
+override, `:app` `noCompress "txt"` (no other `.txt` assets), and the
+`FACE_TEST_MOBILE` / `FACE_MODEL_KEY` / `FACE_MODEL_IV` BuildConfig fields.
+TFLite stays (fingerprint capture). `FACE_TEST_UID` stays but is now unused.
+
+**Pending inputs (blocking a working flow):**
+1. **The SDK artifact**, or GitHub Packages credentials for
+   `UIDAITechCenter/FaceRdOfflineAuthSDK` (user and a PAT with `read:packages`).
+   The guide also lists a SAST/DAST security audit report as a prerequisite
+   for the integration key.
+2. **The AUA code / Sub-AUA code** that `init()` and the registration payload
+   (`dpId`) need, with our AUA public key registered with UIDAI.
+3. **The AUA approval API**, which checks and signs the SDK's registration
+   payload (device code, device signature, app certificate hash).
+4. **The PID-auth API**: request shape, where the UID goes, and which field
+   is the reference ID that `FaceAuthResult.referenceId` should carry.
+
+**Verified:** `:app:assembleDebug`, `:capture:testDebugUnitTest` (21 tests,
+0 failures) and `:capture:compileReleaseKotlin` pass. **Coding only: not run
+on a device. The SDK path cannot run at all until the artifact is in.**
+
+---
+
 ## 2026-12-18 — Part 3: face auth / TOKENUPGRADE (align → embed → PID → TOKENUPGRADE)
 
 **Decision:** Port Mitra's onboarding TOKENUPGRADE (reference:
