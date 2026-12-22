@@ -104,6 +104,21 @@ androidComponents {
                 }
             )
         }
+        // FaceAuth AUA config, read only by FaceAuthEnvironmentConfig. Each build type gets its own
+        // pair (debug -> _STAGING, release -> _PROD); the other pair stays "". "" if missing.
+        val faceAuaEnv = if (variant.buildType == "release") "PROD" else "STAGING"
+        listOf("FACE_AUA_CODE", "FACE_AUA_PRIVATE_KEY").forEach { base ->
+            listOf("STAGING", "PROD").forEach { env ->
+                val name = "${base}_$env"
+                variant.buildConfigFields?.put(
+                    name,
+                    providers.provider {
+                        val value = if (env == faceAuaEnv) localProperties.getProperty(name).orEmpty().trim() else ""
+                        BuildConfigField("String", "\"$value\"", null)
+                    }
+                )
+            }
+        }
         variant.buildConfigFields?.put(
             "BACKEND_URL",
             providers.provider {
@@ -232,6 +247,9 @@ dependencies {
     implementation(libs.androidx.security.crypto)
     implementation(libs.protobuf.javalite)
     implementation(libs.play.integrity)
+
+    // UIDAI FaceAuth SDK (GitHub Packages, see settings.gradle.kts)
+    implementation("com.uidai.faceauth:face-auth-sdk:1.2.4")
 }
 
 afterEvaluate {

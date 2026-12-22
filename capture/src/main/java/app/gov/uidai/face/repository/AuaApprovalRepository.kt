@@ -2,9 +2,12 @@ package app.gov.uidai.face.repository
 
 import app.gov.uidai.registration.data.remote.network.ApiResult
 
-/** AUA backend: verifies and signs the SDK's device-registration payload. API pending from the UIDAI service team. */
+/** AUA side of device registration: verifies the SDK's registration payload and signs the approval. */
 interface AuaApprovalRepository {
 
-    /** [payload] is the SDK registration payload, sent unchanged. Returns the signed approval, opaque to us. */
-    suspend fun approve(payload: String): ApiResult<String>
+    /**
+     * [payloadJson] is the SDK registration payload (RegistrationPayloadJson). Returns the signed
+     * approval JSON for completeDeviceRegistration(), passed on unchanged. Neither is ever logged.
+     */
+    suspend fun approve(payloadJson: String): ApiResult<String>
 }

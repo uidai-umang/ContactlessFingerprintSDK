@@ -32,6 +32,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+
+    // FaceAuth SDK assets (face_embedding_model.tflite, faceliveness_*.txt) are read uncompressed.
+    androidResources {
+        noCompress += listOf("tflite", "txt")
+    }
 }
 
 dependencies {

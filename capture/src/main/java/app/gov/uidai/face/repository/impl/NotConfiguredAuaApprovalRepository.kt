@@ -6,9 +6,9 @@ import app.gov.uidai.face.repository.AuaApprovalRepository
 import app.gov.uidai.registration.data.remote.network.ApiResult
 import javax.inject.Inject
 
-/** Bound until the AUA approval API is known. */
+/** Placeholder for the server-side AUA approval API (UIDAI service), not bound while LocalAuaApprovalRepository is. */
 class NotConfiguredAuaApprovalRepository @Inject constructor() : AuaApprovalRepository {
 
-    override suspend fun approve(payload: String): ApiResult<String> =
+    override suspend fun approve(payloadJson: String): ApiResult<String> =
         FaceAuthError.ApprovalApiNotConfigured().toApiError()
 }

@@ -1,5 +1,6 @@
 package app.gov.uidai.face.usecase.impl
 
+import android.app.Activity
 import app.gov.uidai.face.log.FaceAuthLog
 import app.gov.uidai.face.model.FaceAuthError
 import app.gov.uidai.face.model.FaceAuthResult
@@ -21,7 +22,11 @@ class FaceAuthUseCaseImpl @Inject constructor(
     private val log: FaceAuthLog
 ) : FaceAuthUseCase {
 
-    override suspend fun authenticate(uid: String, onStep: (FaceAuthStep) -> Unit): ApiResult<FaceAuthResult> {
+    override suspend fun authenticate(
+        activity: Activity,
+        uid: String,
+        onStep: (FaceAuthStep) -> Unit
+    ): ApiResult<FaceAuthResult> {
         if (!UID_PATTERN.matches(uid)) {
             log.log(state = "REJECTED", code = FaceAuthError.InvalidUid().code, txnId = null)
             return FaceAuthError.InvalidUid().toApiError()
@@ -30,16 +35,17 @@ class FaceAuthUseCaseImpl @Inject constructor(
         onStep(FaceAuthStep.SETTING_UP_DEVICE)
         (deviceSetup.ensureReady() as? ApiResult.Error)?.let { return it }
 
-        val first = captureAndAuthenticate(uid, onStep)
-        if (first !is ApiResult.Error || !first.faceAuthError().needsReSetup()) return first
+        val first = captureAndAuthenticate(activity, uid, onStep)
+        if (first !is ApiResult.Error || first.faceAuthError() !is FaceAuthError.RegistrationExpired) return first
 
-        // Guide: TOKEN_EXPIRED / PID_ENCRYPTION_FAILED -> register again, re-init. Once, then one retry.
+        // Error 410: clearRegistration(), register again and re-init (forced setup). Once, then one retry.
         onStep(FaceAuthStep.SETTING_UP_DEVICE)
         (deviceSetup.ensureReady(forceRegistration = true) as? ApiResult.Error)?.let { return it }
-        return captureAndAuthenticate(uid, onStep)
+        return captureAndAuthenticate(activity, uid, onStep)
     }
 
     private suspend fun captureAndAuthenticate(
+        activity: Activity,
         uid: String,
         onStep: (FaceAuthStep) -> Unit
     ): ApiResult<FaceAuthResult> {
@@ -49,7 +55,7 @@ class FaceAuthUseCaseImpl @Inject constructor(
         onStep(FaceAuthStep.CAPTURING)
         log.log(state = "CAPTURING", code = null, txnId = txnId)
         val pid = try {
-            sdk.capturePid(txnId)
+            sdk.capturePid(activity, uid, txnId)
         } catch (e: FaceAuthError) {
             log.log(state = "CAPTURE_FAILED", code = e.code, txnId = txnId)
             return e.toApiError()
@@ -70,9 +76,6 @@ class FaceAuthUseCaseImpl @Inject constructor(
             }
         }
     }
-
-    private fun FaceAuthError.needsReSetup(): Boolean =
-        this is FaceAuthError.TokenExpired || this is FaceAuthError.PidEncryptionFailed
 
     private companion object {
         val UID_PATTERN = Regex("\\d{12}")

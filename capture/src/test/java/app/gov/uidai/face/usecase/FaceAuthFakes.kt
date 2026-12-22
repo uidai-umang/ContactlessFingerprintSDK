@@ -1,28 +1,41 @@
 package app.gov.uidai.face.usecase
 
+import android.app.Activity
 import app.gov.uidai.face.log.FaceAuthLog
 import app.gov.uidai.face.model.FaceAuthError
 import app.gov.uidai.face.model.FaceAuthResult
 import app.gov.uidai.face.repository.AuaApprovalRepository
 import app.gov.uidai.face.repository.PidAuthRepository
 import app.gov.uidai.face.sdk.FaceAuthSdk
+import app.gov.uidai.face.sdk.PidBlock
 import app.gov.uidai.face.sdk.SdkState
 import app.gov.uidai.registration.data.remote.network.ApiResult
 
+fun pid(tag: String = "pid") = PidBlock(xml = "<Pid>$tag</Pid>", json = "{\"pid\":\"$tag\"}")
+
+/** The use cases only pass the Activity through; never touched in these tests. */
+val testActivity = Activity()
+
 /** Records every call in order. [captures] supplies capturePid outcomes, one per call. */
 class FakeFaceAuthSdk(
-    var sdkState: SdkState = SdkState.REGISTERED,
+    var sdkState: SdkState = SdkState.READY,
     private val payload: String = "registration-payload",
-    captures: List<Result<String>> = listOf(Result.success("pid"))
+    captures: List<Result<PidBlock>> = listOf(Result.success(pid()))
 ) : FaceAuthSdk {
     val calls = mutableListOf<String>()
     val captureTxnIds = mutableListOf<String>()
+    val captureUids = mutableListOf<String>()
+    val captureActivities = mutableListOf<Activity>()
     var completedApproval: String? = null
     private val captures = ArrayDeque(captures)
 
-    override suspend fun state(): SdkState {
+    override fun state(): SdkState {
         calls += "state"
         return sdkState
+    }
+
+    override fun prefetch() {
+        calls += "prefetch"
     }
 
     override suspend fun initiateRegistration(): String {
@@ -30,18 +43,25 @@ class FakeFaceAuthSdk(
         return payload
     }
 
-    override suspend fun completeRegistration(approval: String) {
+    override suspend fun completeRegistration(signedJson: String) {
         calls += "complete"
-        completedApproval = approval
-        sdkState = SdkState.REGISTERED
+        completedApproval = signedJson
+        sdkState = SdkState.READY
     }
 
-    override suspend fun init() {
+    override fun clearRegistration() {
+        calls += "clear"
+        sdkState = SdkState.NOT_REGISTERED
+    }
+
+    override suspend fun init(onProgress: (String) -> Unit) {
         calls += "init"
     }
 
-    override suspend fun capturePid(txnId: String): String {
+    override suspend fun capturePid(activity: Activity, uid: String, txnId: String): PidBlock {
         calls += "capture"
+        captureActivities += activity
+        captureUids += uid
         captureTxnIds += txnId
         return captures.removeFirst().getOrThrow()
     }
@@ -52,8 +72,8 @@ class FakeAuaApprovalRepository(
 ) : AuaApprovalRepository {
     val payloads = mutableListOf<String>()
 
-    override suspend fun approve(payload: String): ApiResult<String> {
-        payloads += payload
+    override suspend fun approve(payloadJson: String): ApiResult<String> {
+        payloads += payloadJson
         return result
     }
 }
@@ -61,11 +81,11 @@ class FakeAuaApprovalRepository(
 class FakePidAuthRepository(
     private val result: ApiResult<FaceAuthResult> = ApiResult.Success(FaceAuthResult("ref-1"))
 ) : PidAuthRepository {
-    data class Call(val uid: String, val pid: String, val txnId: String)
+    data class Call(val uid: String, val pid: PidBlock, val txnId: String)
 
     val calls = mutableListOf<Call>()
 
-    override suspend fun authenticate(uid: String, pid: String, txnId: String): ApiResult<FaceAuthResult> {
+    override suspend fun authenticate(uid: String, pid: PidBlock, txnId: String): ApiResult<FaceAuthResult> {
         calls += Call(uid, pid, txnId)
         return result
     }

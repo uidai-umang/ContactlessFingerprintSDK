@@ -24,6 +24,11 @@ class DeviceSetupUseCaseImpl @Inject constructor(
 
     override suspend fun ensureReady(forceRegistration: Boolean): ApiResult<Unit> = mutex.withLock {
         try {
+            if (forceRegistration) {
+                // initiate on a registered device fails with ALREADY_REGISTERED.
+                sdk.clearRegistration()
+                log.log(state = "REGISTRATION_CLEARED", code = null, txnId = null)
+            }
             if (forceRegistration || sdk.state() == SdkState.NOT_REGISTERED) {
                 log.log(state = "REGISTERING", code = null, txnId = null)
                 // The payload and approval are opaque and only ever passed straight through.

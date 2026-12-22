@@ -67,6 +67,7 @@ fun FaceAuthScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val activity = context.findActivity()
     var uid by remember { mutableStateOf("") }
 
     SecureWindowEffect()
@@ -78,13 +79,14 @@ fun FaceAuthScreen(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) viewModel.authenticate(uid) else viewModel.onCameraPermissionDenied()
+        if (!granted) viewModel.onCameraPermissionDenied()
+        else if (activity != null) viewModel.authenticate(activity, uid)
     }
     val start = {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) !=
             PackageManager.PERMISSION_GRANTED
-        ) viewModel.authenticate(uid)
-        else permissionLauncher.launch(Manifest.permission.CAMERA)
+        ) permissionLauncher.launch(Manifest.permission.CAMERA)
+        else if (activity != null) viewModel.authenticate(activity, uid)
     }
 
     Scaffold(
@@ -183,16 +185,33 @@ private fun ColumnScope.FaceAuthStatus(state: FaceAuthUiState) {
 
 private fun errorText(code: String): String = when (code) {
     "INVALID_UID" -> "Enter a valid 12-digit Aadhaar number."
-    "LIVENESS_FAILED" -> "Liveness check failed. Look directly at the camera and try again."
-    "CAMERA_PERMISSION" -> "Camera permission is required for face authentication."
-    "CAMERA_ERROR" -> "Camera error. Check the camera works in other apps, then retry."
+    // "Tell the user" texts from UIDAI's error-code doc.
+    "CAPTURE_730", "CAPTURE_737" -> "Please move to better light and try again."
+    "CAPTURE_732", "CAPTURE_778" -> "Please move to better lighting and try again."
+    "CAPTURE_733" -> "Please hold the phone still."
+    "CAPTURE_734", "CAPTURE_735" -> "Please check your background and try again."
+    "CAPTURE_736" -> "Please blink during capture."
+    "CAPTURE_738" -> "Time's up. Please try again."
+    "CAMERA_PERMISSION" -> "Please allow camera access in Settings."
     "CANCELLED" -> "Face capture was cancelled."
-    "TOKEN_EXPIRED", "PID_ENCRYPTION_FAILED" -> "Device registration needs to be renewed. Set up the device again."
-    "SDK_NOT_INITIALISED" -> "The face SDK is not ready. Try again."
-    "ATTESTATION_FAILED", "DEVICE_NOT_SUPPORTED" -> "This device cannot be used for face authentication."
-    "SDK_UNAVAILABLE" -> "Face authentication is not available in this build yet."
-    "APPROVAL_API_NOT_CONFIGURED", "PID_AUTH_API_NOT_CONFIGURED" -> "Face authentication backend is not configured yet."
-    else -> "Face authentication failed."
+    "DEVICE_892" -> "Please turn off USB debugging in Developer options."
+    "DEVICE_911" -> "Please turn off Developer options."
+    "DEVICE_912" -> "Please use a real phone."
+    "DEVICE_913" -> "Camera is not available. Close other camera apps and retry."
+    "DEVICE_880", "DEVICE_881" -> "Please update Google Play Services."
+    "DEVICE_890", "DEVICE_901", "DEVICE_907" -> "This phone doesn't have enough memory. Close other apps and retry."
+    "DEVICE_891", "DEVICE_893" -> "Please update Android (version 9 or newer needed)."
+    "REGISTRATION_EXPIRED", "ALREADY_REGISTERED" -> "Device registration needs to be renewed. Set up the device again."
+    "AUA_KEY_NOT_CONFIGURED", "APPROVAL_API_NOT_CONFIGURED", "PID_AUTH_API_NOT_CONFIGURED" ->
+        "Face authentication backend is not configured yet."
+    else -> when {
+        code.startsWith("CAPTURE_") -> "Face capture failed. Please try again."
+        code.startsWith("DEVICE_") -> "This app cannot run on this phone for security reasons."
+        code.startsWith("NETWORK_") -> "Please check your internet and try again."
+        code.startsWith("SDK_INIT_") -> "The face SDK could not start. Please try again."
+        code.startsWith("NOT_REGISTERED_") -> "This device is not set up yet. Set up the device again."
+        else -> "Face authentication failed."
+    }
 }
 
 /** FLAG_SECURE while this screen is shown (capture and result). */

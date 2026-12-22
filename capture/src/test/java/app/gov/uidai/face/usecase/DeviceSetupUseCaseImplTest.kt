@@ -13,7 +13,7 @@ class DeviceSetupUseCaseImplTest {
     private val log = RecordingFaceAuthLog()
 
     @Test fun registeredDeviceSkipsRegistrationAndOnlyInits() = runBlocking {
-        val sdk = FakeFaceAuthSdk(sdkState = SdkState.REGISTERED)
+        val sdk = FakeFaceAuthSdk(sdkState = SdkState.READY)
         val approvals = FakeAuaApprovalRepository()
 
         val result = DeviceSetupUseCaseImpl(sdk, approvals, log).ensureReady()
@@ -45,12 +45,12 @@ class DeviceSetupUseCaseImplTest {
         assertEquals(listOf("state", "initiate"), sdk.calls)
     }
 
-    @Test fun forcedRegistrationRegistersEvenWhenRegistered() = runBlocking {
-        val sdk = FakeFaceAuthSdk(sdkState = SdkState.REGISTERED)
+    @Test fun forcedRegistrationClearsThenRegistersEvenWhenRegistered() = runBlocking {
+        val sdk = FakeFaceAuthSdk(sdkState = SdkState.READY)
 
         DeviceSetupUseCaseImpl(sdk, FakeAuaApprovalRepository(), log).ensureReady(forceRegistration = true)
 
-        assertEquals(listOf("initiate", "complete", "init"), sdk.calls)
+        assertEquals(listOf("clear", "initiate", "complete", "init"), sdk.calls)
     }
 
     @Test fun logsNeverContainPayloadOrApproval() = runBlocking {
