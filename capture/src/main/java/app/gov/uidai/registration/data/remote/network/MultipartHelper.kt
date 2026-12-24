@@ -58,8 +58,13 @@ object MultipartHelper {
             "hmac" to req.hmac.toRequestBody("text/plain".toMediaTypeOrNull()),
             "thumbprint" to req.thumbprint.toRequestBody("text/plain".toMediaTypeOrNull())
 
-        )
+        ) + participantPart(req, key = "participant_id")
     }
+
+    // participant_id is sent only for participant-flow captures; legacy resident captures
+    // keep the exact request they had before.
+    private fun participantPart(req: CaptureRequest, key: String): Map<String, RequestBody> =
+        if (req.participantId.isBlank()) emptyMap() else mapOf(key to req.participantId.toRequestBody())
 
     // Builds batch metadata as flat indexed PartMap
     // Keys follow pattern: session_id_0, finger_type_0, session_id_1 etc.
@@ -86,6 +91,7 @@ object MultipartHelper {
             parts["iv_$index"] = req.iv.toRequestBody("text/plain".toMediaTypeOrNull())
             parts["hmac_$index"] = req.hmac.toRequestBody("text/plain".toMediaTypeOrNull())
             parts["thumbprint_$index"] = req.thumbprint.toRequestBody("text/plain".toMediaTypeOrNull())
+            parts += participantPart(req, key = "participant_id_$index")
         }
         return parts
     }

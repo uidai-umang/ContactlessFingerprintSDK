@@ -5,6 +5,8 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import app.gov.uidai.registration.data.converter.FingerPositionConverter
 import app.gov.uidai.registration.data.dao.FingerprintDao
 import app.gov.uidai.registration.data.dao.PendingCaptureDao
@@ -21,7 +23,7 @@ import javax.inject.Singleton
 
 @Database(
     entities = [UserEntity::class, FingerprintEntity::class, PendingCaptureEntity::class],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 @TypeConverters(
@@ -32,6 +34,13 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun fingerprintDao(): FingerprintDao
 
     abstract fun pendingCaptureDao(): PendingCaptureDao
+}
+
+/** 6 -> 7: pending_captures.participantId. Real migration so queued, not-yet-uploaded captures survive. */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE pending_captures ADD COLUMN participantId TEXT NOT NULL DEFAULT ''")
+    }
 }
 
 @Module
@@ -47,7 +56,8 @@ object DatabaseModule {
             context,
             AppDatabase::class.java,
             "contactless_registration_database"
-        ).fallbackToDestructiveMigration(dropAllTables = false).build()
+        ).addMigrations(MIGRATION_6_7)
+            .fallbackToDestructiveMigration(dropAllTables = false).build()
     }
     
     @Provides

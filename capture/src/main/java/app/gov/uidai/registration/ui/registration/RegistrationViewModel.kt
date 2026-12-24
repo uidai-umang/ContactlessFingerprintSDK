@@ -74,6 +74,10 @@ class RegistrationViewModel @Inject constructor(
     private val _registrationResult = MutableStateFlow<RegistrationResult?>(null)
     val registrationResult = _registrationResult.asStateFlow()
     private var currentResidentId: String = ""
+
+    // Current participant (participant flow). In memory only; "" in the legacy resident flow.
+    // Exactly one of currentParticipantId / currentResidentId is set while capturing.
+    private var currentParticipantId: String = ""
     var isConsented: Boolean = false
         private set
 
@@ -323,8 +327,35 @@ class RegistrationViewModel @Inject constructor(
         }
         currentResident = resident
         currentResidentId = ""
+        currentParticipantId = ""
         isConsented = false
         lookupResidentAndCreateSession(onLoaded)
+    }
+
+    /**
+     * Makes [participantId] the current participant (after it was saved with POST or found with
+     * GET) and resets the capture state for them. Finger statuses come from this participant's
+     * local upload queue only: the participant API does not report captured fingers.
+     */
+    fun setParticipant(participantId: String, onLoaded: () -> Unit = {}) {
+        cancelSequence()
+        currentParticipantId = participantId
+        currentResident = null
+        currentResidentId = ""
+        isConsented = false
+        viewModelScope.launch {
+            val localPending = pendingCaptureDao.getByOwner(residentId = "", participantId = participantId)
+                .mapNotNull { entity -> FingerPosition.entries.find { it.name == entity.fingerType } }
+                .toSet()
+            _uiState.value = RegistrationUiState().let { fresh ->
+                fresh.copy(
+                    fingerUploadStatus = fresh.fingerUploadStatus.keys.associateWith { position ->
+                        if (position in localPending) FingerCaptureStatus.PENDING else FingerCaptureStatus.NOT_CAPTURED
+                    }
+                )
+            }
+            onLoaded()
+        }
     }
 
     private fun lookupResidentAndCreateSession(onLoaded: () -> Unit) {
@@ -415,6 +446,7 @@ class RegistrationViewModel @Inject constructor(
 
         val request = CaptureRequest(
             residentPseudonymId = currentResidentId,
+            participantId = currentParticipantId,
             operatorId = operatorRepository.getOperatorId(),
             captureMode = captureMode,
             fingerType = fingerPosition.name,

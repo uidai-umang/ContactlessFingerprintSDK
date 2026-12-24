@@ -1,5 +1,45 @@
 # Decisions
 
+## 2026-12-24 — Participant flow after face auth; captures linked by participant_id
+
+**Decision:** after face auth the operator gives the resident a **participant ID**,
+saved on the CLF backend with the face-auth reference ID
+(`POST /clf/v1/participants {participant_id, reference_id}`), and every finger
+capture from then on carries `participant_id`. Returning residents skip face auth:
+the Dashboard's "Returning participant" looks the ID up
+(`GET /clf/v1/participants/{participant_id}`) and goes straight to finger capture.
+Details: `docs/participant_flow_report.md`.
+
+**PID auth in debug is faked.** `DebugFakePidAuthRepository` (in `src/debug`, so it
+is not compiled into release) returns `DEBUG-REF-<txnId>` after a real SDK capture.
+Release binds `NotConfiguredPidAuthRepository`. The binding moved out of
+`FaceBindingModule` into a per-build-type `PidAuthBindingModule`
+(`src/debug` / `src/release`). It gets replaced by the real UIDAI auth API.
+`capture` now also runs unit tests for release (AGP 9 only enables debug by
+default), so `src/testRelease` can check that the fake isn't in the release classpath.
+
+**The reference ID lives in memory only.** It is held by `ParticipantFlowViewModel`,
+scoped to the nested nav graph `participant_graph` (FaceAuth → ParticipantId).
+It never goes in a route argument, `SavedStateHandle`, preferences, Room or logs.
+It is sent once in the POST, then dropped. It is also dropped when the graph is popped
+(back, or on to capture). After process death it is gone, and the screen asks for face auth again.
+The POST bypasses the debug HTTP logger and Chucker (`SensitiveRequests`), because
+Chucker would otherwise store the body in its database. `ParticipantRepositoryImpl`
+doesn't use `ResponseHandler`, which logs exceptions. `CreateParticipantRequest.toString()`
+is redacted.
+
+**Captures:** `CaptureRequest.participantId` is sent as `participant_id` (single) /
+`participant_id_<i>` (batch), only when set. Legacy resident captures send exactly
+what they did before. `pending_captures` gains `participantId` (DB v7, a real
+`MIGRATION_6_7`, so queued captures survive the upgrade). The upload queue
+groups by (resident, participant), so one batch never mixes two people. The resident
+fields (`resident_pseudonym_id`, `ResidentInput` refId/dob/gender, the UID-entry
+route) are left in place and are candidates for removal.
+
+**Why:** UIDAI's reference ID ties a participant to one Aadhaar authentication without
+the app keeping any Aadhaar data. The participant ID is the operator-facing handle that
+later sessions and captures use.
+
 ## 2026-12-22 — Real FaceAuth SDK 1.2.4 wired in; AUA approval signed in the app (temporary)
 
 **Decision:** `com.uidai.faceauth:face-auth-sdk:1.2.4` (GitHub Packages

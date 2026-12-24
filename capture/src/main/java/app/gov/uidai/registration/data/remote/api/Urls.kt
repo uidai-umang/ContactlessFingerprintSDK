@@ -10,6 +10,9 @@ object Urls {
 
     const val DEVICE_REGISTER = "${PRIMARY_END_POINT}${VERSION_V1}devices/register"
 
+    const val PARTICIPANTS = "${PRIMARY_END_POINT}${VERSION_V1}participants"
+    const val PARTICIPANT_BY_ID = "${PRIMARY_END_POINT}${VERSION_V1}participants/{participant_id}"
+
     const val OPERATOR_LOOKUP = "${PRIMARY_END_POINT}${VERSION_V1}operators/lookup"
 
     const val DASHBOARD_OVERVIEW = "${PRIMARY_END_POINT}${VERSION_V1}dashboard/overview"

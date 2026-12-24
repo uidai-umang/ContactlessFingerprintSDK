@@ -4,9 +4,7 @@ import app.gov.uidai.face.config.FaceAuthEnvironmentConfig
 import app.gov.uidai.face.log.FaceAuthLog
 import app.gov.uidai.face.log.LogcatFaceAuthLog
 import app.gov.uidai.face.repository.AuaApprovalRepository
-import app.gov.uidai.face.repository.PidAuthRepository
 import app.gov.uidai.face.repository.impl.LocalAuaApprovalRepository
-import app.gov.uidai.face.repository.impl.NotConfiguredPidAuthRepository
 import app.gov.uidai.face.sdk.FaceAuthSdk
 import app.gov.uidai.face.sdk.UidaiFaceAuthSdk
 import app.gov.uidai.face.usecase.DeviceSetupUseCase
@@ -34,9 +32,8 @@ abstract class FaceBindingModule {
     @Singleton
     abstract fun bindAuaApprovalRepository(impl: LocalAuaApprovalRepository): AuaApprovalRepository
 
-    @Binds
-    @Singleton
-    abstract fun bindPidAuthRepository(impl: NotConfiguredPidAuthRepository): PidAuthRepository
+    // PidAuthRepository is bound per build type by PidAuthBindingModule (src/debug: the fake,
+    // src/release: NotConfiguredPidAuthRepository).
 
     @Binds
     @Singleton

@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,9 +24,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.gov.uidai.capture.BuildConfig
@@ -44,6 +49,9 @@ import app.gov.uidai.registration.maintenance.MaintenanceStatusProvider
 import app.gov.uidai.registration.ui.composable.LoadingDialog
 import app.gov.uidai.registration.ui.dashboard.DashboardRoute
 import app.gov.uidai.registration.ui.operator.RegisterOperatorRoute
+import app.gov.uidai.registration.ui.participant.ParticipantFlowViewModel
+import app.gov.uidai.registration.ui.participant.ParticipantIdRoute
+import app.gov.uidai.registration.ui.participant.ReturningParticipantRoute
 import app.gov.uidai.registration.ui.registration.RegistrationRoute
 import app.gov.uidai.registration.ui.registration.RegistrationViewModel
 import app.gov.uidai.registration.ui.registration.capture.CaptureLoopRoute
@@ -302,16 +310,82 @@ class RegistrationActivity : ComponentActivity() {
                                     operatorId = operatorId,
                                     onNavigateUp = { navController.navigateUp() },
                                     onNewCollection = { navController.navigate(Routes.UidEntry.route) },
-                                    onFaceAuth = { navController.navigate(Routes.FaceAuth.route) }
+                                    onFaceAuth = { navController.navigate(Routes.ParticipantGraph.route) },
+                                    onReturningParticipant = {
+                                        navController.navigate(Routes.ReturningParticipant.route)
+                                    }
                                 )
                             }
-                            composable(Routes.FaceAuth.route) {
-                                FaceAuthScreen(
+                            // New participant: face auth, then participant ID. The reference ID
+                            // stays in ParticipantFlowViewModel (scoped to this graph, memory only).
+                            navigation(
+                                startDestination = Routes.FaceAuth.route,
+                                route = Routes.ParticipantGraph.route
+                            ) {
+                                composable(Routes.FaceAuth.route) { entry ->
+                                    val flowViewModel = participantFlowViewModel(navController, entry)
+                                    FaceAuthScreen(
+                                        onNavigateUp = { navController.navigateUp() },
+                                        onAuthenticated = { referenceId ->
+                                            flowViewModel.onFaceAuthenticated(referenceId)
+                                            navController.navigate(Routes.ParticipantId.route) {
+                                                launchSingleTop = true
+                                            }
+                                        }
+                                    )
+                                }
+                                composable(Routes.ParticipantId.route) { entry ->
+                                    ParticipantIdRoute(
+                                        viewModel = participantFlowViewModel(navController, entry),
+                                        // Leaving drops the graph and, with it, the reference ID.
+                                        onNavigateUp = {
+                                            navController.popBackStack(
+                                                Routes.ParticipantGraph.route,
+                                                inclusive = true
+                                            )
+                                        },
+                                        onFaceAuthAgain = {
+                                            navController.popBackStack(
+                                                Routes.FaceAuth.route,
+                                                inclusive = false
+                                            )
+                                        },
+                                        onParticipantReady = { participantId ->
+                                            registrationViewModel.setParticipant(participantId) {
+                                                navController.navigate(Routes.ParticipantCapture.route) {
+                                                    popUpTo(Routes.ParticipantGraph.route) {
+                                                        inclusive = true
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            composable(Routes.ReturningParticipant.route) {
+                                ReturningParticipantRoute(
                                     onNavigateUp = { navController.navigateUp() },
-                                    onAuthenticated = { _ ->
-                                        // TODO: navigate to the participant ID screen (with the
-                                        //  reference ID) once that screen exists.
-                                        navController.navigateUp()
+                                    onParticipantReady = { participantId ->
+                                        registrationViewModel.setParticipant(participantId) {
+                                            navController.navigate(Routes.ParticipantCapture.route) {
+                                                popUpTo(Routes.ReturningParticipant.route) {
+                                                    inclusive = true
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                            // Existing finger capture flow for the current participant (no
+                            // resident lookup; RegistrationViewModel.setParticipant ran first).
+                            composable(Routes.ParticipantCapture.route) {
+                                NewCaptureMethodRoute(
+                                    registrationViewModel = registrationViewModel,
+                                    onNavigateUp = { navController.navigateUp() },
+                                    onStartCaptureLoop = {
+                                        navController.navigate(Routes.CaptureLoop.route) {
+                                            launchSingleTop = true
+                                        }
                                     }
                                 )
                             }
@@ -321,6 +395,16 @@ class RegistrationActivity : ComponentActivity() {
 
             }
         }
+    }
+
+    /** The participant graph's ViewModel: shared by FaceAuth and ParticipantId, cleared with the graph. */
+    @Composable
+    private fun participantFlowViewModel(
+        navController: NavHostController,
+        entry: NavBackStackEntry
+    ): ParticipantFlowViewModel {
+        val graphEntry = remember(entry) { navController.getBackStackEntry(Routes.ParticipantGraph.route) }
+        return hiltViewModel(graphEntry)
     }
 
     private fun registerDeviceIfNeeded(operatorId: String) {

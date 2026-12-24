@@ -52,6 +52,7 @@ fun DashboardRoute(
     onNavigateUp: () -> Unit,
     onNewCollection: () -> Unit,
     onFaceAuth: () -> Unit,
+    onReturningParticipant: () -> Unit,
     residentPseudonymId: String = "",
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
@@ -174,7 +175,8 @@ fun DashboardRoute(
                 DashboardContent(
                     tab = DashboardTab.entries[page],
                     uiState = uiState,
-                    onFaceAuth = onFaceAuth
+                    onFaceAuth = onFaceAuth,
+                    onReturningParticipant = onReturningParticipant
                 )
             }
         }
@@ -201,13 +203,15 @@ fun DashboardRoute(
 private fun DashboardContent(
     tab: DashboardTab,
     uiState: DashboardUiState,
-    onFaceAuth: () -> Unit
+    onFaceAuth: () -> Unit,
+    onReturningParticipant: () -> Unit
 ) {
     when (tab) {
         DashboardTab.OVERVIEW -> OverviewTab(
             overview = uiState.overview,
             isLoading = uiState.isOverviewLoading,
-            onFaceAuth = onFaceAuth
+            onFaceAuth = onFaceAuth,
+            onReturningParticipant = onReturningParticipant
         )
 
         DashboardTab.DIVERSITY -> DiversityTab(

@@ -2,8 +2,12 @@ package app.gov.uidai.registration.model.capture
 
 import com.google.gson.annotations.SerializedName
 
+// Owner of a capture: participantId (participant flow) or residentPseudonymId (legacy UID-entry
+// flow); the other one is "". The resident fields are candidates for removal once the legacy
+// flow goes (see docs/participant_flow_report.md).
 data class CaptureRequest(
     @SerializedName("resident_pseudonym_id") val residentPseudonymId: String,
+    @SerializedName("participant_id") val participantId: String = "",
     @SerializedName("operator_id") val operatorId: String,
     @SerializedName("capture_mode") val captureMode: String,
     @SerializedName("finger_type") val fingerType: String,

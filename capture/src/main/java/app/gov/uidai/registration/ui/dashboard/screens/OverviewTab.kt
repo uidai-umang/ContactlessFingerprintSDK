@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Female
 import androidx.compose.material.icons.filled.Male
+import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.Transgender
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -54,6 +55,7 @@ fun OverviewTab(
     overview: DashboardOverviewResponse?,
     isLoading: Boolean,
     onFaceAuth: () -> Unit,
+    onReturningParticipant: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -64,7 +66,13 @@ fun OverviewTab(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Outside the overview==null early return so it works without the dashboard API.
-        AppButton(text = "Face auth (resident)", icon = Icons.Default.Face, onClick = onFaceAuth)
+        AppButton(text = "New participant (face auth)", icon = Icons.Default.Face, onClick = onFaceAuth)
+        AppButton(
+            text = "Returning participant",
+            icon = Icons.Default.PersonSearch,
+            onClick = onReturningParticipant,
+            isOutlined = true
+        )
 
         if (isLoading && overview == null) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {

@@ -1,5 +1,6 @@
 package app.gov.uidai.registration.data.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -7,6 +8,8 @@ import androidx.room.PrimaryKey
 data class PendingCaptureEntity(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     val residentPseudonymId: String,
+    // "" for legacy resident captures. Added in DB version 7 (MIGRATION_6_7).
+    @ColumnInfo(defaultValue = "") val participantId: String = "",
     val operatorId: String,
     val captureMode: String,
     val fingerType: String,

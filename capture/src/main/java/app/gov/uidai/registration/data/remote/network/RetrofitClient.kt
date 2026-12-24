@@ -66,10 +66,11 @@ object RetrofitClient {
         bearerInterceptor?.let { builder.addInterceptor(it) }
         authenticator?.let { builder.authenticator(it) }
 
+        // Sensitive requests (POST participants: reference ID) bypass both inspectors.
         if (BuildConfig.DEBUG) {
             builder
-                .addInterceptor(provideLoggingInterceptor())
-                .addNetworkInterceptor(provideChuckerInterceptor(context))
+                .addInterceptor(SensitiveRequests.skipFor(provideLoggingInterceptor()))
+                .addNetworkInterceptor(SensitiveRequests.skipFor(provideChuckerInterceptor(context)))
         }
 
         return builder.build()

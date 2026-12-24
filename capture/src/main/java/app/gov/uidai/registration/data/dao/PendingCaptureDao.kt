@@ -22,6 +22,14 @@ interface PendingCaptureDao {
     @Query("SELECT * FROM pending_captures WHERE residentPseudonymId = :residentId ORDER BY id ASC")
     suspend fun getByResidentId(residentId: String): List<PendingCaptureEntity>
 
+    // Pending captures of one owner: a participant (residentId = "") or a legacy resident
+    // (participantId = ""). Used by the upload queue so different participants never share a batch.
+    @Query("SELECT * FROM pending_captures WHERE residentPseudonymId = :residentId AND participantId = :participantId ORDER BY id ASC")
+    suspend fun getByOwner(residentId: String, participantId: String): List<PendingCaptureEntity>
+
+    @Query("UPDATE pending_captures SET retryCount = retryCount + 1 WHERE residentPseudonymId = :residentId AND participantId = :participantId")
+    suspend fun incrementRetryCountForOwner(residentId: String, participantId: String)
+
     // Reactive stream of pending captures per resident —
     // UI observes this to update finger status badges in real time
     @Query("SELECT * FROM pending_captures WHERE residentPseudonymId = :residentId ORDER BY id ASC")

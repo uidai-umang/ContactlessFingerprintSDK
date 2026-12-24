@@ -5,12 +5,14 @@ import app.gov.uidai.registration.repository.ClfRepository
 import app.gov.uidai.registration.repository.DashboardRepository
 import app.gov.uidai.registration.repository.FingerprintRepository
 import app.gov.uidai.registration.repository.OperatorRepository
+import app.gov.uidai.registration.repository.ParticipantRepository
 import app.gov.uidai.registration.repository.UserRepository
 import app.gov.uidai.registration.repository.impl.AuthRepositoryImpl
 import app.gov.uidai.registration.repository.impl.ClfRepositoryImpl
 import app.gov.uidai.registration.repository.impl.DashboardRepositoryImpl
 import app.gov.uidai.registration.repository.impl.FingerprintRepositoryImpl
 import app.gov.uidai.registration.repository.impl.OperatorRepositoryImpl
+import app.gov.uidai.registration.repository.impl.ParticipantRepositoryImpl
 import app.gov.uidai.registration.repository.impl.UserRepositoryImpl
 import dagger.Binds
 import dagger.Module
@@ -57,5 +59,10 @@ abstract class RepositoryModule {
     abstract fun bindOperatorRepository(
         impl: OperatorRepositoryImpl
     ): OperatorRepository
-}
 
+    @Binds
+    @Singleton
+    abstract fun bindParticipantRepository(
+        impl: ParticipantRepositoryImpl
+    ): ParticipantRepository
+}

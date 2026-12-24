@@ -28,8 +28,9 @@ class CaptureQueueManagerImpl @Inject constructor(
     override suspend fun uploadOrQueue(
         request: CaptureRequest
     ): ApiResult<List<CaptureResponse>> {
-        val pendingCaptures = pendingCaptureDao.getByResidentId(
-            request.residentPseudonymId
+        val pendingCaptures = pendingCaptureDao.getByOwner(
+            residentId = request.residentPseudonymId,
+            participantId = request.participantId
         )
 
         Log.d("PENDING_DEBUG", "Found ${pendingCaptures.size} pending: ${pendingCaptures.map { it.fingerType }}")
@@ -112,17 +113,20 @@ class CaptureQueueManagerImpl @Inject constructor(
 
         Log.d(TAG, "Sync: Found ${allPending.size} pending captures. Grouping by resident.")
 
-        val groupedByResident = allPending.groupBy { it.residentPseudonymId }
+        // Grouped by owner (resident or participant) so one batch never mixes two people.
+        val groupedByOwner = allPending.groupBy { it.residentPseudonymId to it.participantId }
 
-        for ((residentId, captures) in groupedByResident) {
+        for ((owner, captures) in groupedByOwner) {
+            val (residentId, participantId) = owner
+            val ownerLabel = participantId.ifBlank { residentId }
 
             val retryable = captures.filter { it.retryCount < MAX_RETRY_COUNT }
             if (retryable.isEmpty()) {
-                Log.w(TAG, "Resident $residentId exceeded max retries. Skipping.")
+                Log.w(TAG, "Owner $ownerLabel exceeded max retries. Skipping.")
                 continue
             }
 
-            Log.d(TAG, "Sync: Uploading ${retryable.size} captures for resident $residentId")
+            Log.d(TAG, "Sync: Uploading ${retryable.size} captures for owner $ownerLabel")
 
             val result = captureUseCase.uploadBatchCaptures(
                 retryable.map { it.toCaptureRequest() }
@@ -131,12 +135,12 @@ class CaptureQueueManagerImpl @Inject constructor(
             when (result) {
                 is ApiResult.Success -> {
                     clearUploaded(retryable)
-                    Log.d(TAG, "Sync: Resident $residentId uploaded successfully. Cleared ${retryable.size} pending.")
+                    Log.d(TAG, "Sync: Owner $ownerLabel uploaded successfully. Cleared ${retryable.size} pending.")
                 }
 
                 is ApiResult.Error -> {
-                    pendingCaptureDao.incrementRetryCount(residentId)
-                    Log.w(TAG, "Sync: Resident $residentId failed. Retrying next cycle.")
+                    pendingCaptureDao.incrementRetryCountForOwner(residentId, participantId)
+                    Log.w(TAG, "Sync: Owner $ownerLabel failed. Retrying next cycle.")
                     return ApiResult.Error(result.message, result.code, result.errorData)
                 }
             }
@@ -155,13 +159,15 @@ class CaptureQueueManagerImpl @Inject constructor(
     }
 
     private suspend fun saveToPendingQueue(request: CaptureRequest) {
-        val fileName = "${request.residentPseudonymId}_${request.fingerType}_${System.currentTimeMillis()}.enc"
+        val owner = request.participantId.ifBlank { request.residentPseudonymId }
+        val fileName = "${owner}_${request.fingerType}_${System.currentTimeMillis()}.enc"
         val filePath = withContext(Dispatchers.IO) {
             captureFileStorage.write(request.imageBytes, fileName)
         }
 
         val entity = PendingCaptureEntity(
             residentPseudonymId = request.residentPseudonymId,
+            participantId = request.participantId,
             operatorId = request.operatorId,
             captureMode = request.captureMode,
             fingerType = request.fingerType,
@@ -185,6 +191,7 @@ class CaptureQueueManagerImpl @Inject constructor(
         }
         return CaptureRequest(
             residentPseudonymId = residentPseudonymId,
+            participantId = participantId,
             operatorId = operatorId,
             captureMode = captureMode,
             fingerType = fingerType,

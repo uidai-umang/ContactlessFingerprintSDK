@@ -92,6 +92,13 @@ val localProperties = Properties().apply {
 }
 
 androidComponents {
+    // AGP 9 only creates unit tests for debug in a library. Release gets them too, so
+    // src/testRelease can check release-only bindings (e.g. no debug fake PID auth).
+    beforeVariants(selector().withBuildType("release")) { variantBuilder ->
+        (variantBuilder as? com.android.build.api.variant.HasHostTestsBuilder)
+            ?.hostTests?.get(com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE)
+            ?.enable = true
+    }
     onVariants { variant ->
 //        val key = "BACKEND_URL_${variant.buildType.orEmpty().uppercase()}"
         val key = "BACKEND_URL"
