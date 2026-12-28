@@ -19,6 +19,7 @@ import app.gov.uidai.registration.model.FingerType
 import app.gov.uidai.registration.model.RegistrationUiState
 import app.gov.uidai.registration.model.User
 import app.gov.uidai.registration.model.capture.CaptureRequest
+import app.gov.uidai.registration.model.participant.Participant
 import app.gov.uidai.registration.model.resident.ResidentConsentRequest
 import app.gov.uidai.registration.model.resident.ResidentInput
 import app.gov.uidai.registration.repository.OperatorRepository
@@ -333,30 +334,43 @@ class RegistrationViewModel @Inject constructor(
     }
 
     /**
-     * Makes [participantId] the current participant (after it was saved with POST or found with
-     * GET) and resets the capture state for them. Finger statuses come from this participant's
-     * local upload queue only: the participant API does not report captured fingers.
+     * Makes [participant] the current participant (after it was saved with POST or found with
+     * GET) and resets the capture state for them. Finger statuses merge the backend progress
+     * (GET only; a new participant has none) with this participant's local upload queue, the
+     * same priority as the resident flow: captured, then backend pending, then local pending.
      */
-    fun setParticipant(participantId: String, onLoaded: () -> Unit = {}) {
+    fun setParticipant(participant: Participant, onLoaded: () -> Unit = {}) {
         cancelSequence()
-        currentParticipantId = participantId
+        currentParticipantId = participant.participantId
         currentResident = null
         currentResidentId = ""
         isConsented = false
         viewModelScope.launch {
-            val localPending = pendingCaptureDao.getByOwner(residentId = "", participantId = participantId)
-                .mapNotNull { entity -> FingerPosition.entries.find { it.name == entity.fingerType } }
-                .toSet()
+            val captured = participant.capturedFingers.toFingerPositions()
+            val backendPending = participant.pendingUploads.toFingerPositions()
+            val localPending = pendingCaptureDao.getByOwner(residentId = "", participantId = participant.participantId)
+                .map { it.fingerType }
+                .toFingerPositions()
             _uiState.value = RegistrationUiState().let { fresh ->
                 fresh.copy(
+                    captureMode = participant.captureMode,
+                    totalCaptured = participant.totalCaptured,
+                    isComplete = participant.isComplete,
                     fingerUploadStatus = fresh.fingerUploadStatus.keys.associateWith { position ->
-                        if (position in localPending) FingerCaptureStatus.PENDING else FingerCaptureStatus.NOT_CAPTURED
+                        when (position) {
+                            in captured -> FingerCaptureStatus.CAPTURED
+                            in backendPending, in localPending -> FingerCaptureStatus.PENDING
+                            else -> FingerCaptureStatus.NOT_CAPTURED
+                        }
                     }
                 )
             }
             onLoaded()
         }
     }
+
+    private fun List<String>.toFingerPositions(): Set<FingerPosition> =
+        mapNotNull { name -> FingerPosition.entries.find { it.name == name } }.toSet()
 
     private fun lookupResidentAndCreateSession(onLoaded: () -> Unit) {
         val resident = currentResident ?: return

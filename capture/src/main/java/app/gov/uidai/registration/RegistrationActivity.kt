@@ -316,8 +316,9 @@ class RegistrationActivity : ComponentActivity() {
                                     }
                                 )
                             }
-                            // New participant: face auth, then participant ID. The reference ID
-                            // stays in ParticipantFlowViewModel (scoped to this graph, memory only).
+                            // New participant: face auth, resident lookup (ref ID, DOB, gender),
+                            // consent if needed, then participant ID. The reference ID stays in
+                            // ParticipantFlowViewModel (scoped to this graph, memory only).
                             navigation(
                                 startDestination = Routes.FaceAuth.route,
                                 route = Routes.ParticipantGraph.route
@@ -328,10 +329,54 @@ class RegistrationActivity : ComponentActivity() {
                                         onNavigateUp = { navController.navigateUp() },
                                         onAuthenticated = { referenceId ->
                                             flowViewModel.onFaceAuthenticated(referenceId)
-                                            navController.navigate(Routes.ParticipantId.route) {
+                                            navController.navigate(Routes.ParticipantResident.route) {
                                                 launchSingleTop = true
                                             }
                                         }
+                                    )
+                                }
+                                composable(Routes.ParticipantResident.route) { entry ->
+                                    val flowViewModel = participantFlowViewModel(navController, entry)
+                                    val registrationUiState by registrationViewModel.uiState.collectAsStateWithLifecycle()
+                                    val context = LocalContext.current
+
+                                    UidEntryRoute(
+                                        sharedUiState = sharedUiState,
+                                        onClearSharedMessage = sharedViewModel::clearError,
+                                        onNavigateToRegistration = { resident ->
+                                            registrationViewModel.setResident(resident) {
+                                                flowViewModel.onResidentLookedUp(resident.refId)
+                                                val next = if (registrationViewModel.isConsented) {
+                                                    Routes.ParticipantId.route
+                                                } else {
+                                                    Routes.ParticipantConsent.route
+                                                }
+                                                navController.navigate(next) { launchSingleTop = true }
+                                            }
+                                        }
+                                    )
+
+                                    LoadingDialog(registrationUiState.isLookingUpResident, "Checking resident ...")
+
+                                    LaunchedEffect(registrationUiState.message) {
+                                        registrationUiState.message?.let {
+                                            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+                                            registrationViewModel.clearError()
+                                        }
+                                    }
+                                }
+                                composable(Routes.ParticipantConsent.route) {
+                                    ConsentScreen(
+                                        txnId = "",
+                                        onBack = { navController.navigateUp() },
+                                        onProceed = {
+                                            // Must run before setParticipant(), which clears the resident.
+                                            registrationViewModel.postResidentConsent()
+                                            navController.navigate(Routes.ParticipantId.route) {
+                                                popUpTo(Routes.ParticipantConsent.route) { inclusive = true }
+                                            }
+                                        },
+                                        onDebugSettings = { navController.navigate(Routes.DebugSettings.route) }
                                     )
                                 }
                                 composable(Routes.ParticipantId.route) { entry ->
@@ -350,8 +395,8 @@ class RegistrationActivity : ComponentActivity() {
                                                 inclusive = false
                                             )
                                         },
-                                        onParticipantReady = { participantId ->
-                                            registrationViewModel.setParticipant(participantId) {
+                                        onParticipantReady = { participant ->
+                                            registrationViewModel.setParticipant(participant) {
                                                 navController.navigate(Routes.ParticipantCapture.route) {
                                                     popUpTo(Routes.ParticipantGraph.route) {
                                                         inclusive = true
@@ -365,8 +410,8 @@ class RegistrationActivity : ComponentActivity() {
                             composable(Routes.ReturningParticipant.route) {
                                 ReturningParticipantRoute(
                                     onNavigateUp = { navController.navigateUp() },
-                                    onParticipantReady = { participantId ->
-                                        registrationViewModel.setParticipant(participantId) {
+                                    onParticipantReady = { participant ->
+                                        registrationViewModel.setParticipant(participant) {
                                             navController.navigate(Routes.ParticipantCapture.route) {
                                                 popUpTo(Routes.ReturningParticipant.route) {
                                                     inclusive = true

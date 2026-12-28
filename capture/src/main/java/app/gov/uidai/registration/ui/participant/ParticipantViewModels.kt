@@ -21,7 +21,7 @@ data class ParticipantIdUiState(
     /** Server / network outcome to show under the field, e.g. "This participant ID already exists". */
     val message: String? = null,
     /** Set once the participant is saved / found: the screen navigates on and consumes it. */
-    val completedParticipantId: String? = null
+    val completedParticipant: Participant? = null
 ) {
     val normalized: String get() = ParticipantId.normalize(input)
     val isValid: Boolean get() = ParticipantId.isValid(normalized)
@@ -43,7 +43,7 @@ abstract class ParticipantIdViewModel : ViewModel() {
     }
 
     fun onCompletionHandled() {
-        _uiState.update { it.copy(completedParticipantId = null) }
+        _uiState.update { it.copy(completedParticipant = null) }
     }
 
     protected fun submit(call: suspend (participantId: String) -> ApiResult<Participant>, onSuccess: () -> Unit = {}) {
@@ -54,7 +54,7 @@ abstract class ParticipantIdViewModel : ViewModel() {
             when (val result = call(state.normalized)) {
                 is ApiResult.Success -> {
                     onSuccess()
-                    _uiState.update { it.copy(isSubmitting = false, completedParticipantId = result.data.participantId) }
+                    _uiState.update { it.copy(isSubmitting = false, completedParticipant = result.data) }
                 }
                 is ApiResult.Error -> _uiState.update {
                     it.copy(isSubmitting = false, message = result.participantError().toUserMessage())
@@ -96,6 +96,16 @@ class ParticipantFlowViewModel @Inject constructor(
 
     fun onFaceAuthenticated(referenceId: String) {
         this.referenceId = referenceId
+        saved = false
+        _uiState.value = ParticipantIdUiState()
+    }
+
+    /**
+     * After the resident lookup. The backend attaches the participant ID to the resident whose
+     * resident_ref_id is the reference_id it gets, so save() sends this ref ID (current flow).
+     */
+    fun onResidentLookedUp(residentRefId: String) {
+        referenceId = residentRefId
         saved = false
         _uiState.value = ParticipantIdUiState()
     }

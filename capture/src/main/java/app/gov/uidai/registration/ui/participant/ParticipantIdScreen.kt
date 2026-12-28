@@ -28,6 +28,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.gov.uidai.registration.model.participant.Participant
 import app.gov.uidai.registration.ui.theme.AppButton
 import app.gov.uidai.registration.ui.theme.Colors
 import app.gov.uidai.registration.ui.theme.Spacer
@@ -42,11 +43,11 @@ fun ParticipantIdRoute(
     viewModel: ParticipantFlowViewModel,
     onNavigateUp: () -> Unit,
     onFaceAuthAgain: () -> Unit,
-    onParticipantReady: (participantId: String) -> Unit
+    onParticipantReady: (participant: Participant) -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     BackHandler(onBack = onNavigateUp)
-    CompletionEffect(state.completedParticipantId, viewModel::onCompletionHandled, onParticipantReady)
+    CompletionEffect(state.completedParticipant, viewModel::onCompletionHandled, onParticipantReady)
 
     ParticipantIdForm(
         title = "New participant",
@@ -67,11 +68,11 @@ fun ParticipantIdRoute(
 @Composable
 fun ReturningParticipantRoute(
     onNavigateUp: () -> Unit,
-    onParticipantReady: (participantId: String) -> Unit,
+    onParticipantReady: (participant: Participant) -> Unit,
     viewModel: ReturningParticipantViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    CompletionEffect(state.completedParticipantId, viewModel::onCompletionHandled, onParticipantReady)
+    CompletionEffect(state.completedParticipant, viewModel::onCompletionHandled, onParticipantReady)
 
     ParticipantIdForm(
         title = "Returning participant",
@@ -86,12 +87,12 @@ fun ReturningParticipantRoute(
 
 @Composable
 private fun CompletionEffect(
-    participantId: String?,
+    participant: Participant?,
     onHandled: () -> Unit,
-    onParticipantReady: (String) -> Unit
+    onParticipantReady: (Participant) -> Unit
 ) {
-    LaunchedEffect(participantId) {
-        participantId?.let {
+    LaunchedEffect(participant) {
+        participant?.let {
             onHandled()
             onParticipantReady(it)
         }

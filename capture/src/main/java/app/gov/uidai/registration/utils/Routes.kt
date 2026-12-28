@@ -49,9 +49,15 @@ sealed class Routes(val route: String) {
     // No arguments: the Aadhaar number is typed on the screen, never put in a route.
     data object FaceAuth : Routes(PATH_FACE_AUTH)
 
-    // Nested graph: FaceAuth -> ParticipantId. Its ParticipantFlowViewModel holds the face-auth
-    // reference ID in memory, so no route here ever carries it.
+    // Nested graph: FaceAuth -> ParticipantResident -> (ParticipantConsent) -> ParticipantId.
+    // Its ParticipantFlowViewModel holds the reference ID in memory, so no route here carries it.
     data object ParticipantGraph : Routes(PATH_PARTICIPANT_GRAPH)
+
+    // After face auth: resident ref ID, DOB and gender (resident lookup).
+    data object ParticipantResident : Routes(PATH_PARTICIPANT_RESIDENT)
+
+    // Only when the looked-up resident hasn't consented yet.
+    data object ParticipantConsent : Routes(PATH_PARTICIPANT_CONSENT)
 
     data object ParticipantId : Routes(PATH_PARTICIPANT_ID)
 
@@ -72,6 +78,8 @@ sealed class Routes(val route: String) {
         private const val PATH_DASHBOARD = "dashboard"
         private const val PATH_FACE_AUTH = "face_auth"
         private const val PATH_PARTICIPANT_GRAPH = "participant_graph"
+        private const val PATH_PARTICIPANT_RESIDENT = "participant_resident"
+        private const val PATH_PARTICIPANT_CONSENT = "participant_consent"
         private const val PATH_PARTICIPANT_ID = "participant_id"
         private const val PATH_RETURNING_PARTICIPANT = "returning_participant"
         private const val PATH_PARTICIPANT_CAPTURE = "participant_capture"
